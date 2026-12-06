@@ -14,6 +14,28 @@ test("unknown routes return 404", async () => {
   assert.equal((await response.json()).ok, false);
 });
 
+test("chat rejects an oversized body even when Content-Length is absent", async () => {
+  const request = new Request("https://example.test/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: "a".repeat(20001) })
+  });
+  const response = await worker.fetch(request, { GEMINI_API_KEY: "test-only" });
+  assert.equal(response.status, 413);
+  assert.equal((await response.json()).error, "Request too large");
+});
+
+test("chat rejects malformed JSON with a controlled client error", async () => {
+  const request = new Request("https://example.test/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: "{not-json"
+  });
+  const response = await worker.fetch(request, { GEMINI_API_KEY: "test-only" });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, "Invalid JSON request");
+});
+
 test("chat rejects an empty message before calling the provider", async () => {
   const request = new Request("https://example.test/api/chat", {
     method: "POST",
