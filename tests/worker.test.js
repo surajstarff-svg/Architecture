@@ -14,6 +14,17 @@ test("unknown routes return 404", async () => {
   assert.equal((await response.json()).ok, false);
 });
 
+test("chat rejects non-JSON content types", async () => {
+  const request = new Request("https://example.test/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "text/plain" },
+    body: "hello"
+  });
+  const response = await worker.fetch(request, { GEMINI_API_KEY: "test-only" });
+  assert.equal(response.status, 415);
+  assert.equal((await response.json()).error, "Content-Type must be application/json");
+});
+
 test("chat rejects an oversized body even when Content-Length is absent", async () => {
   const request = new Request("https://example.test/api/chat", {
     method: "POST",
