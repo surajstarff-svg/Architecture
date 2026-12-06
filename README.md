@@ -1,15 +1,25 @@
 # Architecture — Arohi AI rebuild workspace
 
-This repository is a working copy of the available Arohi AI website and Android source from `surajstarff-svg/Arohi`.
+This repository now contains a working copy of the available Arohi AI website and Android source from `surajstarff-svg/Arohi`, plus a first backend reconstruction scaffold.
 
-## Important
+## Current state
+- Website and Android source copied from the existing Arohi repository.
+- Android debug APK build workflow added.
+- Worker source added at `worker/src/index.js`.
+- Basic Worker tests and a GitHub Actions test workflow added.
+- Wrangler configuration added for the existing Worker name, `solid-ai-api`.
+
+## Important safety and deployment notes
 - The original `Arohi` repository is left unchanged.
-- The Cloudflare Worker source for `solid-ai-api.surajstarff.workers.dev` was not present in the source repository and is not included here.
-- No API keys, secrets, or credentials are stored in this repository.
-- Existing Android and website clients currently refer to the deployed Worker endpoint. Backend reconstruction must preserve the existing request/response contract and be tested before deployment.
+- The old Cloudflare Worker source was not present in the source repository. The new Worker is a reconstruction from the clients' observed request/response contract, not a recovered copy of the old source.
+- The Worker is **not deployed**. The live Cloudflare Worker has not been changed.
+- The Gemini key must be configured as a Cloudflare Worker secret named `GEMINI_API_KEY`; never commit it to GitHub or put it in website/Android code.
+- The website and Android clients expect `POST /api/chat` with `{ message, history }` and a JSON response containing `{ ok, reply }`.
+- Before connecting this source to the live Worker, verify the Cloudflare Build settings, secret binding, and rate/abuse controls. Do not deploy until tests pass and the live endpoint compatibility is confirmed.
 
-## Next steps
-1. Audit the copied website and Android sources.
-2. Recover or reconstruct a compatible Worker API implementation.
-3. Add secure deployment configuration without committing secrets.
-4. Run website and Android checks before any deployment.
+## Remaining work
+1. Complete the Worker and Android CI checks.
+2. Validate the website and Android request/response behavior against a test Worker.
+3. Review API usage limits and abuse protections.
+4. Connect Cloudflare Builds only after the above checks and confirm the deployment target.
+5. Add remaining features (search, files, image generation, live data, and agent workflows) in separate tested stages.
