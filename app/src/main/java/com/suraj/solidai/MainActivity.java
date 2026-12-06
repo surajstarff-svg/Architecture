@@ -16,6 +16,7 @@ import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.view.Gravity;
+import android.view.inputmethod.EditorInfo;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
@@ -141,7 +142,7 @@ private Runnable timerRunnable;
         lightTheme = prefs.getBoolean("light_theme", false);
         rootLayout = new LinearLayout(this);
         rootLayout.setOrientation(LinearLayout.VERTICAL);
-        rootLayout.setPadding(dp(18), dp(18), dp(18), dp(14));
+        rootLayout.setPadding(dp(18), dp(24), dp(18), dp(8));
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -165,46 +166,8 @@ private Runnable timerRunnable;
 
         TextView subtitle = label("आपकी हिंदी AI मैनेजर  •  OWNER / CEO CONTROL", 11, Color.rgb(160,177,220));
         subtitle.setGravity(Gravity.CENTER);
-        subtitle.setPadding(0, 0, 0, dp(12));
-        rootLayout.addView(subtitle, new LinearLayout.LayoutParams(-1, dp(32)));
-
-        chatCard = new LinearLayout(this);
-        chatCard.setOrientation(LinearLayout.VERTICAL);
-        chatCard.setPadding(dp(6), dp(6), dp(6), dp(6));
-        chatCard.setBackground(rounded(Color.rgb(18,27,52), Color.rgb(55,73,125)));
-
-        ScrollView scroll = new ScrollView(this);
-        chat = label("", 15, Color.WHITE);
-        chat.setPadding(dp(14), dp(14), dp(14), dp(14));
-        scroll.addView(chat);
-        chatCard.addView(scroll, new LinearLayout.LayoutParams(-1, -1));
-        LinearLayout.LayoutParams chatParams = new LinearLayout.LayoutParams(-1, 0, 1);
-        chatParams.setMargins(0, dp(4), 0, dp(12));
-        rootLayout.addView(chatCard, chatParams);
-
-        input = new EditText(this);
-        input.setSingleLine(true);
-        input.setTextSize(15);
-        input.setHint("  यहाँ हिंदी में अपना सवाल लिखें...");
-        input.setTextColor(Color.WHITE);
-        input.setHintTextColor(Color.GRAY);
-        input.setPadding(dp(14), 0, dp(14), 0);
-        input.setBackground(rounded(Color.rgb(19,28,53), Color.rgb(66,88,151)));
-        rootLayout.addView(input, new LinearLayout.LayoutParams(-1, dp(52)));
-
-        Button send = new Button(this);
-        send.setText("➤  संदेश भेजें");
-        styleButton(send, true);
-        LinearLayout.LayoutParams sendParams = new LinearLayout.LayoutParams(-1, dp(48));
-        sendParams.setMargins(0, dp(8), 0, dp(8));
-        rootLayout.addView(send, sendParams);
-        send.setOnClickListener(v -> {
-            String q = input.getText().toString().trim();
-            if (!q.isEmpty()) {
-                input.setText("");
-                handleCommand(q);
-            }
-        });
+        subtitle.setPadding(0, 0, 0, dp(4));
+        rootLayout.addView(subtitle, new LinearLayout.LayoutParams(-1, dp(24)));
 
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.HORIZONTAL);
@@ -213,39 +176,91 @@ private Runnable timerRunnable;
         company.setText("👑 कंपनी");
         styleButton(company, false);
         company.setOnClickListener(v -> showCompanyControl());
-        controls.addView(company, new LinearLayout.LayoutParams(0, dp(46), 1));
+        controls.addView(company, new LinearLayout.LayoutParams(0, dp(42), 1));
 
         Button memory = new Button(this);
         memory.setText(prefs.getBoolean("memory_enabled", false) ? "🧠 मेमोरी ON" : "🧠 मेमोरी OFF");
         styleButton(memory, false);
-        LinearLayout.LayoutParams memoryParams = new LinearLayout.LayoutParams(0, dp(46), 1);
-        memoryParams.setMargins(dp(8), 0, 0, 0);
+        LinearLayout.LayoutParams memoryParams = new LinearLayout.LayoutParams(0, dp(42), 1);
+        memoryParams.setMargins(dp(6), 0, 0, 0);
         controls.addView(memory, memoryParams);
         memory.setOnClickListener(v -> toggleMemory(memory));
 
         Button clearChat = new Button(this);
         clearChat.setText("🧹 चैट साफ");
         styleButton(clearChat, false);
-        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(0, dp(46), 1);
-        clearParams.setMargins(dp(8), 0, 0, 0);
+        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(0, dp(42), 1);
+        clearParams.setMargins(dp(6), 0, 0, 0);
         controls.addView(clearChat, clearParams);
         clearChat.setOnClickListener(v -> confirmClearChat());
-
         rootLayout.addView(controls);
 
         Button mic = new Button(this);
         mic.setText("🎙  हिंदी में बोलें");
         styleButton(mic, true);
-        LinearLayout.LayoutParams micParams = new LinearLayout.LayoutParams(-1, dp(50));
-        micParams.setMargins(0, dp(8), 0, dp(4));
+        LinearLayout.LayoutParams micParams = new LinearLayout.LayoutParams(-1, dp(44));
+        micParams.setMargins(0, dp(4), 0, dp(4));
         rootLayout.addView(mic, micParams);
         mic.setOnClickListener(v -> startListening());
 
-        TextView note = label("Arohi: आपकी मैनेजर  •  आप: Owner / CEO", 10, Color.GRAY);
+        chatCard = new LinearLayout(this);
+        chatCard.setOrientation(LinearLayout.VERTICAL);
+        chatCard.setPadding(dp(6), dp(6), dp(6), dp(6));
+        chatCard.setBackground(rounded(Color.rgb(18,27,52), Color.rgb(55,73,125)));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        chat = label("", 15, Color.WHITE);
+        chat.setPadding(dp(14), dp(14), dp(14), dp(14));
+        scroll.addView(chat);
+        chatCard.addView(scroll, new LinearLayout.LayoutParams(-1, -1));
+        LinearLayout.LayoutParams chatParams = new LinearLayout.LayoutParams(-1, 0, 1);
+        chatParams.setMargins(0, dp(4), 0, dp(6));
+        rootLayout.addView(chatCard, chatParams);
+
+        LinearLayout composer = new LinearLayout(this);
+        composer.setOrientation(LinearLayout.HORIZONTAL);
+        composer.setGravity(Gravity.CENTER_VERTICAL);
+
+        input = new EditText(this);
+        input.setSingleLine(true);
+        input.setTextSize(16);
+        input.setImeOptions(EditorInfo.IME_ACTION_SEND);
+        input.setHint("  यहाँ हिंदी में अपना सवाल लिखें...");
+        input.setTextColor(Color.WHITE);
+        input.setHintTextColor(Color.GRAY);
+        input.setPadding(dp(14), 0, dp(14), 0);
+        input.setBackground(rounded(Color.rgb(19,28,53), Color.rgb(66,88,151)));
+        composer.addView(input, new LinearLayout.LayoutParams(0, dp(52), 1));
+
+        Button send = new Button(this);
+        send.setText("➤ भेजें");
+        styleButton(send, true);
+        LinearLayout.LayoutParams sendParams = new LinearLayout.LayoutParams(dp(94), dp(48));
+        sendParams.setMargins(dp(8), 0, 0, 0);
+        composer.addView(send, sendParams);
+        send.setOnClickListener(v -> {
+            String q = input.getText().toString().trim();
+            if (!q.isEmpty()) {
+                input.setText("");
+                handleCommand(q);
+            }
+        });
+        input.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_SEND) {
+                send.performClick();
+                return true;
+            }
+            return false;
+        });
+        rootLayout.addView(composer);
+
+        TextView note = label("Arohi: आपकी मैनेजर  •  आप: Owner / CEO", 9, Color.GRAY);
         note.setGravity(Gravity.CENTER);
-        rootLayout.addView(note, new LinearLayout.LayoutParams(-1, dp(22)));
+        rootLayout.addView(note, new LinearLayout.LayoutParams(-1, dp(16)));
 
         setContentView(rootLayout);
+        getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         applyTheme();
     }
 
