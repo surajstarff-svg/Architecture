@@ -76,6 +76,7 @@ private Runnable timerRunnable;
         prefs = getSharedPreferences("solid_memory", MODE_PRIVATE);
         tts = new TextToSpeech(this, this);
         buildScreen();
+        restoreChatState();
         if (chat.length() == 0) {
             addLine("Arohi AI", "नमस्ते सर! मैं आपकी AI मैनेजर हूँ। नीचे माइक दबाकर हिंदी में बात करें।");
         }
@@ -221,6 +222,15 @@ private Runnable timerRunnable;
         memoryParams.setMargins(dp(8), 0, 0, 0);
         controls.addView(memory, memoryParams);
         memory.setOnClickListener(v -> toggleMemory(memory));
+
+        Button clearChat = new Button(this);
+        clearChat.setText("🧹 चैट साफ");
+        styleButton(clearChat, false);
+        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(0, dp(46), 1);
+        clearParams.setMargins(dp(8), 0, 0, 0);
+        controls.addView(clearChat, clearParams);
+        clearChat.setOnClickListener(v -> confirmClearChat());
+
         rootLayout.addView(controls);
 
         Button mic = new Button(this);
@@ -247,8 +257,63 @@ private Runnable timerRunnable;
         }
     }
 
+    private void restoreChatState() {
+        String savedTranscript = prefs.getString("chat_transcript", "");
+        if (savedTranscript != null && !savedTranscript.isEmpty()) {
+            chat.setText(savedTranscript);
+        }
+
+        String savedHistory = prefs.getString("ai_history", "[]");
+        try {
+            JSONArray restored = new JSONArray(savedHistory);
+            JSONArray safeHistory = new JSONArray();
+            int start = Math.max(0, restored.length() - 20);
+            for (int i = start; i < restored.length(); i++) {
+                JSONObject item = restored.optJSONObject(i);
+                if (item == null) continue;
+                String role = item.optString("role", "");
+                String text = item.optString("text", "");
+                if (("user".equals(role) || "model".equals(role)) && !text.isEmpty()) {
+                    safeHistory.put(new JSONObject().put("role", role).put("text", text));
+                }
+            }
+            aiHistory = safeHistory;
+        } catch (Exception ignored) {
+            aiHistory = new JSONArray();
+            prefs.edit().remove("ai_history").apply();
+        }
+    }
+
+    private void persistChatState() {
+        String transcript = chat.getText().toString();
+        if (transcript.length() > 24000) {
+            transcript = transcript.substring(transcript.length() - 24000);
+            int firstBreak = transcript.indexOf('\n');
+            if (firstBreak >= 0) transcript = transcript.substring(firstBreak + 1);
+            chat.setText(transcript);
+        }
+        prefs.edit().putString("chat_transcript", transcript)
+                .putString("ai_history", aiHistory.toString())
+                .apply();
+    }
+
+    private void confirmClearChat() {
+        new AlertDialog.Builder(this)
+                .setTitle("चैट इतिहास साफ करें?")
+                .setMessage("इस डिवाइस में सेव चैट और AI बातचीत का संदर्भ साफ हो जाएगा। यह वापस नहीं आएगा।")
+                .setPositiveButton("साफ करें", (dialog, which) -> {
+                    chat.setText("");
+                    aiHistory = new JSONArray();
+                    prefs.edit().remove("chat_transcript").remove("ai_history").apply();
+                    addLine("Arohi AI", "जी सर, इस डिवाइस का चैट इतिहास साफ कर दिया गया है।");
+                })
+                .setNegativeButton("रद्द करें", null)
+                .show();
+    }
+
     private void addLine(String who, String text) {
         chat.append(who + ":\n" + text + "\n\n");
+        persistChatState();
     }
 
     private void speak(String text) {
@@ -610,6 +675,7 @@ private String sendToAI(String question) throws Exception {
 
             aiHistory = trimmedHistory;
         }
+        prefs.edit().putString("ai_history", aiHistory.toString()).apply();
 
         return answer;
 
