@@ -72,14 +72,28 @@ export default {
       });
     }
 
-    const contentLength = Number(request.headers.get("Content-Length") || 0);
-    if (contentLength > 20000) {
+    const maxRequestBytes = 20000;
+    const contentLengthHeader = request.headers.get("Content-Length");
+    if (contentLengthHeader !== null) {
+      const contentLength = Number(contentLengthHeader);
+      if (Number.isFinite(contentLength) && contentLength > maxRequestBytes) {
+        return json({ ok: false, error: "Request too large" }, 413, headers);
+      }
+    }
+
+    let rawBody;
+    try {
+      rawBody = await request.text();
+    } catch {
+      return json({ ok: false, error: "Invalid request body" }, 400, headers);
+    }
+    if (new TextEncoder().encode(rawBody).byteLength > maxRequestBytes) {
       return json({ ok: false, error: "Request too large" }, 413, headers);
     }
 
     let body;
     try {
-      body = await request.json();
+      body = JSON.parse(rawBody);
     } catch {
       return json({ ok: false, error: "Invalid JSON request" }, 400, headers);
     }
