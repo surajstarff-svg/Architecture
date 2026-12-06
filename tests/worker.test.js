@@ -34,3 +34,47 @@ test("chat does not work without a server-side API key", async () => {
   const response = await worker.fetch(request, {});
   assert.equal(response.status, 503);
 });
+
+test("chat preserves the client contract and keeps the API key server-side", async () => {
+  const originalFetch = globalThis.fetch;
+  let captured;
+  globalThis.fetch = async (url, options) => {
+    captured = { url: String(url), options };
+    return new Response(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: "नमस्ते सूरज" }] } }]
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+
+  try {
+    const request = new Request("https://example.test/api/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Origin": "https://surajstarff-svg.github.io"
+      },
+      body: JSON.stringify({
+        message: "नमस्ते",
+        history: [{ role: "user", text: "पहले का सवाल" }, { role: "model", text: "पहला जवाब" }]
+      })
+    });
+    const response = await worker.fetch(request, {
+      GEMINI_API_KEY: "test-secret",
+      GEMINI_MODEL: "gemini-test-model"
+    });
+    const result = await response.json();
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(result, { ok: true, reply: "नमस्ते सूरज" });
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), "https://surajstarff-svg.github.io");
+    assert.equal(captured.url, "https://generativelanguage.googleapis.com/v1beta/models/gemini-test-model:generateContent");
+    assert.equal(captured.options.headers["x-goog-api-key"], "test-secret");
+    const sent = JSON.parse(captured.options.body);
+    assert.equal(sent.contents.length, 3);
+    assert.equal(sent.contents[0].role, "user");
+    assert.equal(sent.contents[1].role, "model");
+    assert.equal(sent.contents[2].parts[0].text, "नमस्ते");
+    assert.equal(JSON.stringify(result).includes("test-secret"), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
