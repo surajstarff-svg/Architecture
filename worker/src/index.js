@@ -48,6 +48,36 @@ function normaliseHistory(history) {
   });
 }
 
+async function readBodyWithLimit(request, maxBytes) {
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel("Request body too large");
+        throw new Error("Request too large");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(bytes);
+}
+
 export default {
   async fetch(request, env) {
     const headers = corsHeaders(request);
@@ -81,14 +111,19 @@ export default {
       }
     }
 
+    const contentType = request.headers.get("Content-Type") || "";
+    if (!contentType.toLowerCase().startsWith("application/json")) {
+      return json({ ok: false, error: "Content-Type must be application/json" }, 415, headers);
+    }
+
     let rawBody;
     try {
-      rawBody = await request.text();
-    } catch {
+      rawBody = await readBodyWithLimit(request, maxRequestBytes);
+    } catch (error) {
+      if (error?.message === "Request too large") {
+        return json({ ok: false, error: "Request too large" }, 413, headers);
+      }
       return json({ ok: false, error: "Invalid request body" }, 400, headers);
-    }
-    if (new TextEncoder().encode(rawBody).byteLength > maxRequestBytes) {
-      return json({ ok: false, error: "Request too large" }, 413, headers);
     }
 
     let body;
