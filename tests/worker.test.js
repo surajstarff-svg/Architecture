@@ -102,6 +102,9 @@ test("chat preserves the client contract and keeps the API key server-side", asy
     assert.equal(captured.url, "https://generativelanguage.googleapis.com/v1beta/models/gemini-test-model:generateContent");
     assert.equal(captured.options.headers["x-goog-api-key"], "test-secret");
     const sent = JSON.parse(captured.options.body);
+    assert.match(sent.systemInstruction.parts[0].text, /AI manager/);
+    assert.match(sent.systemInstruction.parts[0].text, /final authority/);
+    assert.match(sent.systemInstruction.parts[0].text, /Never claim/);
     assert.equal(sent.contents.length, 3);
     assert.equal(sent.contents[0].role, "user");
     assert.equal(sent.contents[1].role, "model");
