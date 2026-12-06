@@ -6,6 +6,9 @@ on:
     paths:
       - "worker/**"
       - "tests/**"
+      - "scripts/**"
+      - "index.html"
+      - "app/**"
       - "package.json"
       - "wrangler.toml"
       - ".github/workflows/worker-tests.yml"
@@ -15,14 +18,28 @@ permissions:
   contents: read
 
 jobs:
-  worker-tests:
+  project-checks:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Audit website and shared client contract
+        run: |
+          set -e
+          python scripts/arohi_project_audit.py
+          for file in .arohi-inline-script-*.js; do
+            if [ -f "$file" ]; then
+              node --check "$file"
+              rm "$file"
+            fi
+          done
       - name: Run Worker unit tests
         run: npm test
