@@ -742,3 +742,58 @@ test("CEO can review existing approvals while external app control stays disable
   assert.equal(result.ownerReview,true);
   assert.deepEqual(result.approvals,[]);
 });
+
+
+test("completed Arohi Manager batch returns cached employee results after reopening", async () => {
+  const { createHash } = await import("node:crypto");
+  const token = "manager-cached-result-owner-token";
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const batchId = "mgr_0123456789abcdef01234567";
+  const db = {
+    prepare(sql) {
+      let args = [];
+      return {
+        bind(...values) { args = values; return this; },
+        async first() {
+          if (sql.includes("FROM arohi_devices")) {
+            return args[0] === tokenHash ? { id: "device", owner_id: "tenant-cache" } : null;
+          }
+          if (sql.includes("feature_key = 'emergency_stop'")) return { enabled: 0 };
+          if (sql.includes("FROM arohi_permission_grants")) return { grant_id: "permanent-grant", limits_json: "{}" };
+          if (sql.includes("FROM arohi_manager_runs WHERE batch_id")) {
+            return { batch_id: batchId, goal: "एक परिचय तैयार करना", status: "completed", review_text: "आरोही की अंतिम समीक्षा।" };
+          }
+          return null;
+        },
+        async all() {
+          if (sql.includes("FROM arohi_feature_flags")) return { results: [{ feature_key: "employee_beta", enabled: 1 }] };
+          if (sql.includes("SELECT task_id, title, result_text FROM arohi_tasks")) {
+            return { results: [
+              { task_id: "task-a", title: "परिचय लिखें", result_text: "पहला तैयार परिणाम।" },
+              { task_id: "task-b", title: "भाषा जाँचें", result_text: "दूसरा तैयार परिणाम।" }
+            ] };
+          }
+          return { results: [] };
+        }
+      };
+    }
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("Gemini must not be called for a cached completed batch."); };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/manager/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: JSON.stringify({ batchId })
+    }), { DB: db, GEMINI_API_KEY: "server-only-cached-test" });
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.cached, true);
+    assert.equal(result.status, "completed");
+    assert.equal(result.tasks.length, 2);
+    assert.equal(result.tasks[0].result, "पहला तैयार परिणाम।");
+    assert.equal(result.review, "आरोही की अंतिम समीक्षा।");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
