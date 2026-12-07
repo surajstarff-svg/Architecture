@@ -370,7 +370,7 @@ test("only the primary CEO identity can approve a request from any tenant", asyn
   assert.equal(approved.status, 200);
   assert.equal(decision.tenantId, "tenant-a");
   assert.equal(decision.execution, "approval_record_only_no_external_action_executed");
-  assert.ok(writes.some(x => x.sql.includes("action.approved") && x.args[1] === "tenant-a"));
+  assert.ok(writes.some(x => x.args[1] === "tenant-a" && x.args[3] === "action.approved"));
 });
 
 test("CEO Emergency Stop is global and blocks a tenant task before calling Gemini", async () => {
@@ -434,5 +434,5 @@ test("only the primary CEO identity can activate or clear Emergency Stop", async
   assert.equal(response.status, 200);
   assert.equal((await response.json()).emergencyStop, true);
   assert.ok(writes.some(x => x.sql.includes("emergency_stop") && x.args[0] === 1));
-  assert.ok(writes.some(x => x.sql.includes("company.emergency_stop.activated")));
+  assert.ok(writes.some(x => x.args[1] === "company.emergency_stop.activated"));
 });
