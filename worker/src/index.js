@@ -161,14 +161,14 @@ export default {
 
     const model = typeof env.GEMINI_MODEL === "string" && env.GEMINI_MODEL.trim()
       ? env.GEMINI_MODEL.trim()
-      : "gemini-3.8-flash";
+      : "gemini-3.5-flash-lite";
     const contents = [
       ...normaliseHistory(body.history),
       { role: "user", parts: [{ text: message }] }
     ];
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 28000);
+    const timeout = setTimeout(() => controller.abort(), 40000);
 
     try {
       const upstream = await fetch(
@@ -182,7 +182,11 @@ export default {
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: AROHI_SYSTEM_INSTRUCTION }] },
             contents,
-            generationConfig: { temperature: 0.7, maxOutputTokens: 1024 }
+            generationConfig: {
+              temperature: 0.7,
+              maxOutputTokens: 1024,
+              thinkingConfig: { thinkingLevel: "minimal" }
+            }
           }),
           signal: controller.signal
         }
@@ -190,14 +194,27 @@ export default {
 
       const result = await upstream.json().catch(() => ({}));
       if (!upstream.ok) {
-        console.error("Gemini upstream error", { status: upstream.status, model });
+        const providerError = result?.error || {};
+        console.error("Gemini upstream error", {
+          httpStatus: upstream.status,
+          providerStatus: typeof providerError.status === "string" ? providerError.status : undefined,
+          providerCode: Number.isFinite(providerError.code) ? providerError.code : undefined,
+          model,
+          providerMessage: typeof providerError.message === "string"
+            ? providerError.message.slice(0, 300)
+            : undefined
+        });
         const status = upstream.status === 429 ? 429 : 502;
-        return json({
-          ok: false,
-          error: upstream.status === 429
-            ? "AI service is busy. Please try again shortly."
-            : "AI provider returned an error (HTTP " + upstream.status + ")."
-        }, status, headers);
+        const safeMessage = upstream.status === 429
+          ? "AI service is busy or its request quota has been reached. Please try again later."
+          : upstream.status === 401 || upstream.status === 403
+            ? "Gemini API key or project permission was rejected. Check the server-side API key and API access."
+            : upstream.status === 404
+              ? "The selected Gemini model is unavailable for this API project."
+              : upstream.status === 503
+                ? "Gemini is temporarily overloaded. Please try again shortly."
+                : "Gemini provider returned HTTP " + upstream.status + ". Check Worker runtime logs.";
+        return json({ ok: false, error: safeMessage }, status, headers);
       }
 
       const reply = extractReply(result);
@@ -211,7 +228,7 @@ export default {
       console.error("Gemini request failed", { name: error?.name || "Error", model, timedOut });
       return json({
         ok: false,
-        error: timedOut ? "Gemini did not respond within 28 seconds. Please try again." : "AI service is temporarily unavailable."
+        error: timedOut ? "Gemini did not respond within 40 seconds. Please try again." : "AI service is temporarily unavailable."
       }, 504, headers);
     } finally {
       clearTimeout(timeout);
