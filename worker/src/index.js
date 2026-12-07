@@ -233,6 +233,17 @@ export default {
         await env.DB.prepare("INSERT INTO arohi_feature_flags (feature_key, enabled, updated_by) VALUES (?, ?, ?) ON CONFLICT(feature_key) DO UPDATE SET enabled = excluded.enabled, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), updated_by = excluded.updated_by").bind(key, body.enabled ? 1 : 0, admin.owner_id).run();
         return json({ ok: true, key, enabled: body.enabled }, 200, headers);
       }
+      if (url.pathname === "/api/admin/emergency-stop" && request.method === "GET") {
+        const row = await env.DB.prepare("SELECT enabled FROM arohi_feature_flags WHERE feature_key = 'emergency_stop' LIMIT 1").first();
+        return json({ ok: true, emergencyStop: Boolean(row?.enabled) }, 200, headers);
+      }
+      if (url.pathname === "/api/admin/emergency-stop" && request.method === "POST") {
+        const body = await readJson(request, 2000);
+        if (typeof body?.enabled !== "boolean") return json({ ok: false, error: "A true/false emergency-stop state is required." }, 400, headers);
+        await env.DB.prepare("INSERT INTO arohi_feature_flags (feature_key, enabled, updated_by) VALUES ('emergency_stop', ?, ?) ON CONFLICT(feature_key) DO UPDATE SET enabled = excluded.enabled, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), updated_by = excluded.updated_by").bind(body.enabled ? 1 : 0, admin.owner_id).run();
+        await env.DB.prepare("INSERT INTO arohi_audit_log (audit_id, owner_id, actor_id, event_type, detail) VALUES (?, 'primary-owner', 'primary-owner', ?, ?)").bind(randomToken(12), body.enabled ? "company.emergency_stop.activated" : "company.emergency_stop.cleared", body.enabled ? "CEO activated global emergency stop" : "CEO cleared global emergency stop").run();
+        return json({ ok: true, emergencyStop: body.enabled }, 200, headers);
+      }
       return json({ ok: false, error: "Admin endpoint not found." }, 404, headers);
     }
 
@@ -288,6 +299,8 @@ export default {
         const body = await readJson(request, 2000);
         const taskId = typeof body?.taskId === "string" ? body.taskId.trim() : "";
         if (!taskId) return json({ ok: false, error: "Task ID is required." }, 400, headers);
+        const emergency = await env.DB.prepare("SELECT enabled FROM arohi_feature_flags WHERE feature_key = 'emergency_stop' LIMIT 1").first();
+        if (emergency?.enabled) return json({ ok: false, error: "CEO Emergency Stop is active. No new AI task can start." }, 423, headers);
         if (!env.GEMINI_API_KEY) return json({ ok: false, error: "AI service is not configured." }, 503, headers);
 
         const task = await env.DB.prepare(
@@ -341,6 +354,12 @@ export default {
           }
           const resultText = extractReply(payload);
           if (!resultText) throw new Error("Empty AI response");
+          const stopAfterRun = await env.DB.prepare("SELECT enabled FROM arohi_feature_flags WHERE feature_key = 'emergency_stop' LIMIT 1").first();
+          if (stopAfterRun?.enabled) {
+            await env.DB.prepare("UPDATE arohi_tasks SET status = 'cancelled', execution_error = 'Stopped by CEO Emergency Stop.', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE task_id = ? AND owner_id = ? AND status = 'in_progress'").bind(taskId, ownerId).run();
+            await env.DB.prepare("INSERT INTO arohi_audit_log (audit_id, owner_id, actor_id, event_type, detail) VALUES (?, ?, ?, 'task.emergency_stopped', ?)").bind(randomToken(12), ownerId, ownerId, taskId).run();
+            return json({ ok: false, error: "CEO Emergency Stop became active. The task result was not accepted.", status: "cancelled" }, 423, headers);
+          }
           await env.DB.prepare("UPDATE arohi_tasks SET status = 'completed', result_text = ?, execution_error = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE task_id = ? AND owner_id = ? AND status = 'in_progress'").bind(resultText.slice(0, 14000), taskId, ownerId).run();
           await env.DB.prepare("INSERT INTO arohi_audit_log (audit_id, owner_id, actor_id, event_type, detail) VALUES (?, ?, ?, 'task.completed', ?)").bind(randomToken(12), ownerId, ownerId, task.title.slice(0, 160)).run();
           return json({ ok: true, task: { task_id: taskId, status: "completed", result: resultText.slice(0, 14000) }, execution: "gemini_task_completed" }, 200, headers);
@@ -369,8 +388,10 @@ export default {
         return json({ ok: true, task: { task_id: taskId, employee_id: employeeId, title, details, status: "queued" }, execution: "queued_record_only_no_agent_execution_yet" }, 201, headers);
       }
       if (url.pathname === "/api/action-approvals" && request.method === "GET") {
-        const rows = await env.DB.prepare("SELECT action_id, employee_id, task_id, app_package, action_type, action_summary, status, requested_at, decided_at FROM arohi_action_approvals WHERE owner_id = ? ORDER BY requested_at DESC LIMIT 100").bind(ownerId).all();
-        return json({ ok: true, approvals: rows.results || [] }, 200, headers);
+        const rows = ownerId === "primary-owner"
+          ? await env.DB.prepare("SELECT action_id, owner_id, employee_id, task_id, app_package, action_type, action_summary, status, requested_at, decided_at, decided_by FROM arohi_action_approvals ORDER BY requested_at DESC LIMIT 200").all()
+          : await env.DB.prepare("SELECT action_id, owner_id, employee_id, task_id, app_package, action_type, action_summary, status, requested_at, decided_at, decided_by FROM arohi_action_approvals WHERE owner_id = ? ORDER BY requested_at DESC LIMIT 100").bind(ownerId).all();
+        return json({ ok: true, approvals: rows.results || [], ownerReview: ownerId === "primary-owner" }, 200, headers);
       }
       if (url.pathname === "/api/action-approvals" && request.method === "POST") {
         const body = await readJson(request, 4000);
@@ -391,14 +412,17 @@ export default {
         return json({ ok: true, action: { action_id: actionId, status: "pending" }, message: "Approval recorded. No external app action has been executed." }, 201, headers);
       }
       if (url.pathname === "/api/action-approvals/decision" && request.method === "POST") {
+        if (ownerId !== "primary-owner") return json({ ok: false, error: "Only the verified company CEO can decide company-wide action approvals." }, 403, headers);
         const body = await readJson(request, 2000);
-        const actionId = typeof body?.actionId === "string" ? body.actionId : "";
+        const actionId = typeof body?.actionId === "string" ? body.actionId.trim() : "";
         const decision = body?.decision;
         if (!actionId || !["approved", "rejected"].includes(decision)) return json({ ok: false, error: "Action ID and approved/rejected decision are required." }, 400, headers);
-        const result = await env.DB.prepare("UPDATE arohi_action_approvals SET status = ?, decided_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), decided_by = ? WHERE action_id = ? AND owner_id = ? AND status = 'pending' RETURNING action_id").bind(decision, ownerId, actionId, ownerId).first();
-        if (!result) return json({ ok: false, error: "Approval not found, already decided, or belongs to another account." }, 404, headers);
-        await env.DB.prepare("INSERT INTO arohi_audit_log (audit_id, owner_id, actor_id, event_type, detail) VALUES (?, ?, ?, ?, ?)").bind(randomToken(12), ownerId, ownerId, "action." + decision, actionId).run();
-        return json({ ok: true, actionId, status: decision, execution: "approval_record_only_no_external_action_executed" }, 200, headers);
+        const approval = await env.DB.prepare("SELECT owner_id FROM arohi_action_approvals WHERE action_id = ? AND status = 'pending' LIMIT 1").bind(actionId).first();
+        if (!approval) return json({ ok: false, error: "Approval not found or already decided." }, 404, headers);
+        const result = await env.DB.prepare("UPDATE arohi_action_approvals SET status = ?, decided_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), decided_by = ? WHERE action_id = ? AND status = 'pending' RETURNING action_id").bind(decision, ownerId, actionId).first();
+        if (!result) return json({ ok: false, error: "Approval was already decided. Refresh the list." }, 409, headers);
+        await env.DB.prepare("INSERT INTO arohi_audit_log (audit_id, owner_id, actor_id, event_type, detail) VALUES (?, ?, ?, ?, ?)").bind(randomToken(12), approval.owner_id, ownerId, "action." + decision, actionId).run();
+        return json({ ok: true, actionId, status: decision, tenantId: approval.owner_id, execution: "approval_record_only_no_external_action_executed" }, 200, headers);
       }
       if (url.pathname === "/api/audit" && request.method === "GET") {
         const rows = await env.DB.prepare("SELECT audit_id, event_type, detail, created_at FROM arohi_audit_log WHERE owner_id = ? ORDER BY created_at DESC LIMIT 100").bind(ownerId).all();
