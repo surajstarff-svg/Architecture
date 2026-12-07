@@ -217,30 +217,12 @@ private Runnable timerRunnable;
         subtitle.setPadding(0, 0, 0, dp(4));
         rootLayout.addView(subtitle, new LinearLayout.LayoutParams(-1, dp(compactHeightForLayout() ? 20 : 24)));
 
-        voiceStatus = label("बोलने के लिए ‘आरोही’ कहें", 15, Color.rgb(170,190,245));
+        voiceStatus = label("‘आरोही’ कहकर बोलें — कोई बटन दबाने की जरूरत नहीं", 14, Color.rgb(170,190,245));
         voiceStatus.setGravity(Gravity.CENTER);
         voiceStatus.setPadding(0, dp(14), 0, dp(14));
         rootLayout.addView(voiceStatus, new LinearLayout.LayoutParams(-1, dp(compactHeightForLayout() ? 42 : 52)));
 
-        Button mic = new Button(this);
-        mic.setText("🎙  आरोही को सुनना शुरू करें");
-        styleButton(mic, true);
-        LinearLayout.LayoutParams micParams = new LinearLayout.LayoutParams(-1, dp(44));
-        micParams.setMargins(0, dp(4), 0, dp(4));
-        rootLayout.addView(mic, micParams);
-        listenButton = mic;
-        mic.setOnClickListener(v -> {
-            if (wakeListening) {
-                wakeListening = false;
-                stopService(new Intent(this, ArohiVoiceService.class));
-                mic.setText("🎙  आरोही को सुनना शुरू करें");
-                setVoiceStatus("आवाज़ सुनना बंद है।");
-            } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                requestNotificationPermissionThenStart();
-            } else {
-                requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO);
-            }
-        });
+        voiceStatus.setText("‘आरोही’ कहकर बोलें — कोई बटन दबाने की जरूरत नहीं");
 
         chatCard = new LinearLayout(this);
         chatCard.setOrientation(LinearLayout.VERTICAL);
@@ -257,50 +239,9 @@ private Runnable timerRunnable;
         chatParams.setMargins(0, dp(4), 0, dp(6));
         chatCard.setVisibility(View.GONE);
 
-        LinearLayout composer = new LinearLayout(this);
-        composer.setOrientation(LinearLayout.HORIZONTAL);
-        composer.setGravity(Gravity.CENTER_VERTICAL);
-
-        input = new EditText(this);
-        input.setSingleLine(true);
-        input.setTextSize(16);
-        input.setImeOptions(EditorInfo.IME_ACTION_SEND);
-        input.setHint("  यहाँ हिंदी में अपना सवाल लिखें...");
-        input.setTextColor(Color.WHITE);
-        input.setHintTextColor(Color.GRAY);
-        input.setPadding(dp(14), 0, dp(14), 0);
-        input.setBackground(rounded(Color.rgb(19,28,53), Color.rgb(66,88,151)));
-        composer.addView(input, new LinearLayout.LayoutParams(0, dp(52), 1));
-
-        Button send = new Button(this);
-        send.setText("➤ भेजें");
-        styleButton(send, true);
-        LinearLayout.LayoutParams sendParams = new LinearLayout.LayoutParams(dp(94), dp(48));
-        sendParams.setMargins(dp(8), 0, 0, 0);
-        composer.addView(send, sendParams);
-        send.setOnClickListener(v -> {
-            String q = input.getText().toString().trim();
-            if (!q.isEmpty()) {
-                input.setText("");
-                handleCommand(q);
-            }
-        });
-        input.setOnEditorActionListener((v, actionId, event) -> {
-            if (actionId == EditorInfo.IME_ACTION_SEND) {
-                send.performClick();
-                return true;
-            }
-            return false;
-        });
-        composer.setVisibility(View.VISIBLE);
-
-        // The chat area expands to consume remaining screen space; the composer
-        // and primary controls remain visible without scrolling the whole page.
+        // Voice-only interface: no text field, send button, or manual microphone button.
         chatCard.setVisibility(View.VISIBLE);
         rootLayout.addView(chatCard, chatParams);
-        LinearLayout.LayoutParams composerParams = new LinearLayout.LayoutParams(-1, dp(compactHeightForLayout() ? 46 : 52));
-        composerParams.setMargins(0, dp(2), 0, dp(2));
-        rootLayout.addView(composer, composerParams);
 
         TextView note = label("Arohi: आपकी मैनेजर  •  आप: Owner / CEO", 9, Color.GRAY);
         note.setGravity(Gravity.CENTER);
@@ -872,8 +813,7 @@ private String sendToAI(String question) throws Exception {
 
     private void startArohiVoiceService() {
         wakeListening = true;
-        if (listenButton != null) listenButton.setText("■ सुनना बंद करें");
-        setVoiceStatus("आरोही बैकग्राउंड में सुन रही है।");
+        setVoiceStatus("आरोही सुन रही है — बस नाम लेकर बोलें।");
         Intent service = new Intent(this, ArohiVoiceService.class);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(service);
         else startService(service);
