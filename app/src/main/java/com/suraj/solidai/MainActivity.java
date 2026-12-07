@@ -1171,14 +1171,14 @@ private String runManagerForChat(String goal) throws Exception {
     if (batchId.isEmpty()) throw new Exception("आरोही का टीम प्लान सर्वर से नहीं मिला।");
 
     JSONArray plannedTasks = planned.optJSONArray("tasks");
-    StringBuilder report = new StringBuilder("जी सर, मैंने आपका काम टीम को बाँटा है।\\n");
+    StringBuilder report = new StringBuilder("जी सर, मैंने आपका काम टीम को बाँटा है।\n");
     if (plannedTasks != null) {
         for (int i = 0; i < plannedTasks.length(); i++) {
             JSONObject task = plannedTasks.optJSONObject(i);
             if (task == null) continue;
             report.append("• ").append(task.optString("title", "टास्क"))
                     .append(" — ").append(task.optString("employee_name", "AI कर्मचारी"))
-                    .append("\\n");
+                    .append("\n");
         }
     }
 
@@ -1186,9 +1186,9 @@ private String runManagerForChat(String goal) throws Exception {
             "/api/manager/run", "POST", new JSONObject().put("batchId", batchId)
     );
     JSONArray results = completed.optJSONArray("tasks");
-    report.append("\\nटीम का काम: ")
+    report.append("\nटीम का काम: ")
             .append(results == null ? 0 : results.length())
-            .append(" टास्क प्रोसेस हुए।\\n\\nआरोही की समीक्षा:\\n")
+            .append(" टास्क प्रोसेस हुए।\n\nआरोही की समीक्षा:\n")
             .append(completed.optString("review", "समीक्षा उपलब्ध नहीं है।"));
     return report.toString();
 }
