@@ -448,8 +448,8 @@ export default {
       }
       if (url.pathname === "/api/action-approvals" && request.method === "GET") {
         const rows = ownerId === "primary-owner"
-          ? await env.DB.prepare("SELECT action_id, owner_id, employee_id, task_id, app_package, action_type, action_summary, status, requested_at, decided_at, decided_by FROM arohi_action_approvals ORDER BY requested_at DESC LIMIT 200").all()
-          : await env.DB.prepare("SELECT action_id, owner_id, employee_id, task_id, app_package, action_type, action_summary, status, requested_at, decided_at, decided_by FROM arohi_action_approvals WHERE owner_id = ? ORDER BY requested_at DESC LIMIT 100").bind(ownerId).all();
+          ? await env.DB.prepare("SELECT action_id, owner_id, employee_id, task_id, app_package, action_type, action_summary, target, parameters_hash, expires_at, status, requested_at, decided_at, decided_by FROM arohi_action_approvals ORDER BY requested_at DESC LIMIT 200").all()
+          : await env.DB.prepare("SELECT action_id, owner_id, employee_id, task_id, app_package, action_type, action_summary, target, parameters_hash, expires_at, status, requested_at, decided_at, decided_by FROM arohi_action_approvals WHERE owner_id = ? ORDER BY requested_at DESC LIMIT 100").bind(ownerId).all();
         return json({ ok: true, approvals: rows.results || [], ownerReview: ownerId === "primary-owner" }, 200, headers);
       }
       if (url.pathname === "/api/action-approvals" && request.method === "POST") {
@@ -466,9 +466,13 @@ export default {
           if (!employee) return json({ ok: false, error: "Employee does not belong to this account." }, 403, headers);
         }
         const actionId = "act_" + randomToken(12);
-        await env.DB.prepare("INSERT INTO arohi_action_approvals (action_id, owner_id, employee_id, task_id, app_package, action_type, action_summary) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(actionId, ownerId, employeeId, taskId, appPackage, actionType, summary).run();
-        await env.DB.prepare("INSERT INTO arohi_audit_log (audit_id, owner_id, actor_id, event_type, detail) VALUES (?, ?, ?, 'action.awaiting_approval', ?)").bind(randomToken(12), ownerId, ownerId, actionType + ": " + summary).run();
-        return json({ ok: true, action: { action_id: actionId, status: "pending" }, message: "Approval recorded. No external app action has been executed." }, 201, headers);
+        const target = appPackage;
+        const parametersJson = JSON.stringify({ actionType, target, summary, employeeId, taskId });
+        const parametersHash = await sha256Hex(parametersJson);
+        const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+        await env.DB.prepare("INSERT INTO arohi_action_approvals (action_id, owner_id, employee_id, task_id, app_package, action_type, action_summary, target, parameters_json, parameters_hash, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(actionId, ownerId, employeeId, taskId, appPackage, actionType, summary, target, parametersJson, parametersHash, expiresAt).run();
+        await env.DB.prepare("INSERT INTO arohi_audit_log (audit_id, owner_id, actor_id, event_type, detail) VALUES (?, ?, ?, 'action.awaiting_approval', ?)").bind(randomToken(12), ownerId, ownerId, actionId + ": " + actionType + ": " + summary).run();
+        return json({ ok: true, action: { action_id: actionId, status: "pending", target, parametersHash, expiresAt }, message: "Approval recorded and bound to exact action details for 15 minutes. No external app action has been executed." }, 201, headers);
       }
       if (url.pathname === "/api/action-approvals/decision" && request.method === "POST") {
         if (ownerId !== "primary-owner") return json({ ok: false, error: "Only the verified company CEO can decide company-wide action approvals." }, 403, headers);
@@ -476,10 +480,14 @@ export default {
         const actionId = typeof body?.actionId === "string" ? body.actionId.trim() : "";
         const decision = body?.decision;
         if (!actionId || !["approved", "rejected"].includes(decision)) return json({ ok: false, error: "Action ID and approved/rejected decision are required." }, 400, headers);
-        const approval = await env.DB.prepare("SELECT owner_id FROM arohi_action_approvals WHERE action_id = ? AND status = 'pending' LIMIT 1").bind(actionId).first();
+        const approval = await env.DB.prepare("SELECT owner_id, expires_at, parameters_hash FROM arohi_action_approvals WHERE action_id = ? AND status = 'pending' LIMIT 1").bind(actionId).first();
         if (!approval) return json({ ok: false, error: "Approval not found or already decided." }, 404, headers);
-        const result = await env.DB.prepare("UPDATE arohi_action_approvals SET status = ?, decided_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), decided_by = ? WHERE action_id = ? AND status = 'pending' RETURNING action_id").bind(decision, ownerId, actionId).first();
-        if (!result) return json({ ok: false, error: "Approval was already decided. Refresh the list." }, 409, headers);
+        if (!approval.expires_at || Date.parse(approval.expires_at) <= Date.now()) {
+          await env.DB.prepare("UPDATE arohi_action_approvals SET status = 'expired' WHERE action_id = ? AND status = 'pending'").bind(actionId).run();
+          return json({ ok: false, error: "This approval has expired. Submit a fresh request." }, 410, headers);
+        }
+        const result = await env.DB.prepare("UPDATE arohi_action_approvals SET status = ?, decided_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), decided_by = ? WHERE action_id = ? AND status = 'pending' AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now') RETURNING action_id").bind(decision, ownerId, actionId).first();
+        if (!result) return json({ ok: false, error: "Approval expired or was already decided. Submit a fresh request." }, 409, headers);
         await env.DB.prepare("INSERT INTO arohi_audit_log (audit_id, owner_id, actor_id, event_type, detail) VALUES (?, ?, ?, ?, ?)").bind(randomToken(12), approval.owner_id, ownerId, "action." + decision, actionId).run();
         return json({ ok: true, actionId, status: decision, tenantId: approval.owner_id, execution: "approval_record_only_no_external_action_executed" }, 200, headers);
       }
