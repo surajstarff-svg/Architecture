@@ -841,3 +841,77 @@ test("Arohi Manager execution is blocked by CEO Emergency Stop before Gemini is 
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("tenant can safely reset a failed manager batch for an explicit retry", async () => {
+  const { createHash } = await import("node:crypto");
+  const token = "manager-retry-tenant-token";
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      let args = [];
+      return {
+        bind(...values) { args = values; return this; },
+        async first() {
+          if (sql.includes("FROM arohi_devices")) return args[0] === tokenHash ? { id: "tenant-device", owner_id: "tenant-retry" } : null;
+          if (sql.includes("feature_key = 'emergency_stop'")) return { enabled: 0 };
+          if (sql.includes("permission_key = 'ai_text_tasks'")) return { grant_id: "ai-grant" };
+          if (sql.includes("permission_key = 'employee_delegation'")) return { grant_id: "delegation-grant" };
+          if (sql.includes("FROM arohi_manager_runs")) return args[0] === "mgr_0123456789abcdef01234567" && args[1] === "tenant-retry" ? { batch_id: args[0], status: "failed" } : null;
+          if (sql.includes("UPDATE arohi_manager_runs SET status = 'pending'")) return { batch_id: args[0] };
+          return null;
+        },
+        async all() {
+          if (sql.includes("SELECT feature_key, enabled")) return { results: [{ feature_key: "employee_beta", enabled: 1 }] };
+          if (sql.includes("SELECT task_id, status FROM arohi_tasks")) return { results: [{ task_id: "task-a", status: "completed" }, { task_id: "task-b", status: "queued" }] };
+          return { results: [] };
+        },
+        async run() { writes.push({ sql, args }); return { success: true }; }
+      };
+    }
+  };
+  const response = await worker.fetch(new Request("https://example.test/api/manager/retry", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+    body: JSON.stringify({ batchId: "mgr_0123456789abcdef01234567" })
+  }), { DB: db, GEMINI_API_KEY: "server-only-test-key" });
+  const result = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(result.status, "pending");
+  assert.equal(result.tasks_reset, 2);
+  assert.equal(result.execution, "retry_queued_not_executed");
+  assert.ok(writes.some(x => x.sql.includes("SET status = 'queued', result_text = NULL") && x.args[0] === "mgr_0123456789abcdef01234567" && x.args[1] === "tenant-retry"));
+  assert.ok(writes.some(x => x.sql.includes("manager.retry_requested") && x.args[1] === "tenant-retry"));
+});
+
+test("CEO Emergency Stop blocks manager retry before any batch reset", async () => {
+  const { createHash } = await import("node:crypto");
+  const token = "manager-retry-stopped-token";
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  let resetAttempted = false;
+  const db = {
+    prepare(sql) {
+      let args = [];
+      return {
+        bind(...values) { args = values; return this; },
+        async first() {
+          if (sql.includes("FROM arohi_devices")) return args[0] === tokenHash ? { id: "tenant-device", owner_id: "tenant-stopped" } : null;
+          if (sql.includes("feature_key = 'emergency_stop'")) return { enabled: 1 };
+          if (sql.includes("UPDATE arohi_manager_runs")) resetAttempted = true;
+          return null;
+        },
+        async all() { return { results: [{ feature_key: "employee_beta", enabled: 1 }] }; },
+        async run() { resetAttempted = true; return { success: true }; }
+      };
+    }
+  };
+  const response = await worker.fetch(new Request("https://example.test/api/manager/retry", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+    body: JSON.stringify({ batchId: "mgr_0123456789abcdef01234567" })
+  }), { DB: db, GEMINI_API_KEY: "server-only-test-key" });
+  assert.equal(response.status, 423);
+  assert.match((await response.json()).error, /Emergency Stop/);
+  assert.equal(resetAttempted, false);
+});
