@@ -157,6 +157,43 @@ export default {
       return json({ ok: true, token, deviceId, message: "Device paired. Store this token securely; it will not be shown again." }, 200, headers);
     }
 
+    if (url.pathname === "/api/devices" && ["GET", "POST", "DELETE"].includes(request.method)) {
+      if (!env.DB) return json({ ok: false, error: "Device database is unavailable." }, 503, headers);
+      const ownerDevice = await authenticateDevice(request, env);
+      if (!ownerDevice) return json({ ok: false, error: "Owner device is not paired or access was revoked." }, 401, headers);
+
+      if (request.method === "GET") {
+        const rows = await env.DB.prepare(
+          "SELECT id, device_name, created_at, revoked_at FROM arohi_devices WHERE owner_id = ? ORDER BY created_at DESC"
+        ).bind(ownerDevice.owner_id).all();
+        return json({ ok: true, devices: rows.results || [] }, 200, headers);
+      }
+
+      const body = await readJson(request, 3000);
+      if (!body) return json({ ok: false, error: "Invalid JSON request." }, 400, headers);
+
+      if (request.method === "POST") {
+        const token = randomToken(32);
+        const deviceId = randomToken(16);
+        const deviceName = typeof body.deviceName === "string" ? body.deviceName.trim().slice(0, 80) : "Arohi device";
+        await env.DB.prepare(
+          "INSERT INTO arohi_devices (id, owner_id, token_hash, device_name) VALUES (?, ?, ?, ?)"
+        ).bind(deviceId, ownerDevice.owner_id, await sha256Hex(token), deviceName || "Arohi device").run();
+        return json({ ok: true, token, deviceId, message: "Save this device token securely; it is shown only once." }, 201, headers);
+      }
+
+      const deviceId = typeof body.deviceId === "string" ? body.deviceId : "";
+      if (!deviceId || deviceId === ownerDevice.id) return json({ ok: false, error: "A different device ID is required; the current device cannot revoke itself here." }, 400, headers);
+      await env.DB.prepare(
+        "UPDATE arohi_devices SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND owner_id = ? AND revoked_at IS NULL"
+      ).bind(deviceId, ownerDevice.owner_id).run();
+      return json({ ok: true }, 200, headers);
+    }
+
+    if (url.pathname === "/api/devices") {
+      return json({ ok: false, error: "Method not allowed" }, 405, headers);
+    }
+
     if (url.pathname === "/api/memory" && (request.method === "GET" || request.method === "POST" || request.method === "DELETE")) {
       if (!env.DB) return json({ ok: false, error: "Memory database is unavailable." }, 503, headers);
       const device = await authenticateDevice(request, env);
