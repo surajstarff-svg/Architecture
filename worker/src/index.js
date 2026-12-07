@@ -115,7 +115,7 @@ async function authenticateDevice(request, env) {
   if (!token || !env.DB) return null;
   const tokenHash = await sha256Hex(token);
   return await env.DB.prepare(
-    "SELECT id, owner_id FROM arohi_devices WHERE token_hash = ? AND revoked_at IS NULL LIMIT 1"
+    "SELECT d.id, d.owner_id FROM arohi_devices d LEFT JOIN arohi_users u ON u.user_id = d.owner_id WHERE d.token_hash = ? AND d.revoked_at IS NULL AND (d.owner_id = 'primary-owner' OR u.status = 'active') LIMIT 1"
   ).bind(tokenHash).first();
 }
 
@@ -177,10 +177,11 @@ export default {
       const token = randomToken(32);
       const deviceId = randomToken(16);
       try {
+        const consumed = await env.DB.prepare("UPDATE arohi_invites SET used_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), used_by = ? WHERE code_hash = ? AND used_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now') RETURNING code_hash").bind(userId, codeHash).first();
+        if (!consumed) return json({ ok: false, error: "Invitation was just used or expired. Request a new code." }, 409, headers);
         await env.DB.batch([
           env.DB.prepare("INSERT INTO arohi_users (user_id, display_name, role, status) VALUES (?, ?, 'user', 'active')").bind(userId, displayName),
-          env.DB.prepare("INSERT INTO arohi_devices (id, owner_id, token_hash, device_name) VALUES (?, ?, ?, ?)").bind(deviceId, userId, await sha256Hex(token), "Arohi " + displayName),
-          env.DB.prepare("UPDATE arohi_invites SET used_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), used_by = ? WHERE code_hash = ? AND used_at IS NULL").bind(userId, codeHash)
+          env.DB.prepare("INSERT INTO arohi_devices (id, owner_id, token_hash, device_name) VALUES (?, ?, ?, ?)").bind(deviceId, userId, await sha256Hex(token), "Arohi " + displayName)
         ]);
       } catch (error) {
         console.error("User registration failed", { name: error?.name || "Error" });
@@ -211,6 +212,13 @@ export default {
         const rows = await env.DB.prepare("SELECT u.user_id, u.display_name, u.role, u.status, u.created_at, COUNT(d.id) AS device_count FROM arohi_users u LEFT JOIN arohi_devices d ON d.owner_id = u.user_id AND d.revoked_at IS NULL WHERE u.role = 'user' GROUP BY u.user_id ORDER BY u.created_at DESC LIMIT 100").all();
         return json({ ok: true, users: rows.results || [] }, 200, headers);
       }
+      if (url.pathname === "/api/admin/users" && request.method === "POST") {
+        const body = await readJson(request, 2000);
+        if (typeof body?.userId !== "string" || !["active","disabled"].includes(body?.status)) return json({ ok: false, error: "Valid userId and status are required." }, 400, headers);
+        await env.DB.prepare("UPDATE arohi_users SET status = ? WHERE user_id = ? AND role = 'user'").bind(body.status, body.userId).run();
+        if (body.status === "disabled") await env.DB.prepare("UPDATE arohi_devices SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE owner_id = ? AND revoked_at IS NULL").bind(body.userId).run();
+        return json({ ok: true }, 200, headers);
+      }
       if (url.pathname === "/api/admin/features" && request.method === "GET") {
         const rows = await env.DB.prepare("SELECT feature_key, enabled, updated_at FROM arohi_feature_flags ORDER BY feature_key").all();
         return json({ ok: true, features: rows.results || [] }, 200, headers);
@@ -224,6 +232,20 @@ export default {
         return json({ ok: true, key, enabled: body.enabled }, 200, headers);
       }
       return json({ ok: false, error: "Admin endpoint not found." }, 404, headers);
+    }
+
+    if (url.pathname === "/api/session" && request.method === "GET") {
+      if (!env.DB) return json({ ok: false, error: "Account database is unavailable." }, 503, headers);
+      const device = await authenticateDevice(request, env);
+      if (!device) return json({ ok: false, error: "Sign-in required or account disabled." }, 401, headers);
+      const isOwner = device.owner_id === "primary-owner";
+      const profile = isOwner ? { display_name: "Owner", role: "owner" } :
+        await env.DB.prepare("SELECT display_name, role FROM arohi_users WHERE user_id = ? AND status = 'active'").bind(device.owner_id).first();
+      if (!profile) return json({ ok: false, error: "Account is unavailable." }, 403, headers);
+      const rows = await env.DB.prepare("SELECT feature_key, enabled FROM arohi_feature_flags").all();
+      const features = { voice: true, memory: true, team: true, tasks: true, app_control: false, employee_beta: false };
+      for (const row of (rows.results || [])) features[row.feature_key] = Boolean(row.enabled);
+      return json({ ok: true, user: { id: device.owner_id, name: profile.display_name, role: profile.role }, isAdmin: isOwner, features }, 200, headers);
     }
 
     if (url.pathname === "/api/devices" && ["GET", "POST", "DELETE"].includes(request.method)) {
