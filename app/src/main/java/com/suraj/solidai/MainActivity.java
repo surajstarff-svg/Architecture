@@ -11,6 +11,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Build;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
@@ -82,10 +83,11 @@ private Runnable timerRunnable;
         if (chat.length() == 0) {
             addLine("Arohi AI", "नमस्ते सर! मैं आपकी AI मैनेजर हूँ। मुझे बुलाने के लिए ‘आरोही’ कहें।");
         }
-        wakeListening = true;
-        if (listenButton != null) listenButton.setText("■ सुनना बंद करें");
-        setVoiceStatus("‘आरोही’ कहकर मुझे बुलाएँ।");
-        startListening();
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            startArohiVoiceService();
+        } else {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO);
+        }
     }
 
     private int dp(int n) {
@@ -189,14 +191,13 @@ private Runnable timerRunnable;
         mic.setOnClickListener(v -> {
             if (wakeListening) {
                 wakeListening = false;
-                if (recognizer != null) { recognizer.cancel(); recognizer.destroy(); recognizer = null; }
+                stopService(new Intent(this, ArohiVoiceService.class));
                 mic.setText("🎙  आरोही को सुनना शुरू करें");
-                setVoiceStatus("सुनना बंद है। शुरू करने के लिए बटन दबाएँ।");
+                setVoiceStatus("आवाज़ सुनना बंद है।");
+            } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                startArohiVoiceService();
             } else {
-                wakeListening = true;
-                mic.setText("■ सुनना बंद करें");
-                setVoiceStatus("माइक्रोफोन अनुमति मिलने पर ‘आरोही’ सुनूँगी।");
-                startListening();
+                requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO);
             }
         });
 
@@ -798,10 +799,19 @@ private String sendToAI(String question) throws Exception {
                 .show();
     }
 
+    private void startArohiVoiceService() {
+        wakeListening = true;
+        if (listenButton != null) listenButton.setText("■ सुनना बंद करें");
+        setVoiceStatus("आरोही बैकग्राउंड में सुन रही है।");
+        Intent service = new Intent(this, ArohiVoiceService.class);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(service);
+        else startService(service);
+    }
+
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
         if (requestCode == REQ_AUDIO && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
-            startListening();
+            startArohiVoiceService();
         } else if (requestCode == REQ_AUDIO) {
             Toast.makeText(this, "आवाज़ के लिए माइक्रोफोन अनुमति जरूरी है।", Toast.LENGTH_LONG).show();
         }
