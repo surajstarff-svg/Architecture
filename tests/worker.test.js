@@ -315,3 +315,124 @@ test("Gemini task execution cannot claim a task from another tenant", async () =
   assert.equal(response.status, 404);
   assert.equal((await response.json()).ok, false);
 });
+
+
+test("only the primary CEO identity can approve a request from any tenant", async () => {
+  const { createHash } = await import("node:crypto");
+  const ownerToken = "global-ceo-approval-token";
+  const tenantToken = "ordinary-tenant-token";
+  const hashes = new Map([
+    [createHash("sha256").update(ownerToken).digest("hex"), { id: "owner-device", owner_id: "primary-owner" }],
+    [createHash("sha256").update(tenantToken).digest("hex"), { id: "tenant-device", owner_id: "tenant-a" }]
+  ]);
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      let args = [];
+      return {
+        bind(...values) { args = values; return this; },
+        async first() {
+          if (sql.includes("FROM arohi_devices")) return hashes.get(args[0]) || null;
+          if (sql.includes("SELECT owner_id FROM arohi_action_approvals")) return { owner_id: "tenant-a" };
+          if (sql.includes("UPDATE arohi_action_approvals")) return { action_id: "act-1" };
+          return null;
+        },
+        async all() {
+          if (sql.includes("SELECT feature_key, enabled")) return { results: [{ feature_key: "app_control", enabled: 1 }] };
+          if (sql.includes("FROM arohi_action_approvals ORDER BY")) return { results: [{ action_id: "act-1", owner_id: "tenant-a", action_type: "post", status: "pending" }] };
+          return { results: [] };
+        },
+        async run() { writes.push({ sql, args }); return { success: true }; }
+      };
+    }
+  };
+  const denied = await worker.fetch(new Request("https://example.test/api/action-approvals/decision", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + tenantToken },
+    body: JSON.stringify({ actionId: "act-1", decision: "approved" })
+  }), { DB: db });
+  assert.equal(denied.status, 403);
+
+  const list = await worker.fetch(new Request("https://example.test/api/action-approvals", {
+    headers: { Authorization: "Bearer " + ownerToken }
+  }), { DB: db });
+  const listed = await list.json();
+  assert.equal(list.status, 200);
+  assert.equal(listed.ownerReview, true);
+  assert.equal(listed.approvals[0].owner_id, "tenant-a");
+
+  const approved = await worker.fetch(new Request("https://example.test/api/action-approvals/decision", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + ownerToken },
+    body: JSON.stringify({ actionId: "act-1", decision: "approved" })
+  }), { DB: db });
+  const decision = await approved.json();
+  assert.equal(approved.status, 200);
+  assert.equal(decision.tenantId, "tenant-a");
+  assert.equal(decision.execution, "approval_record_only_no_external_action_executed");
+  assert.ok(writes.some(x => x.sql.includes("action.approved") && x.args[1] === "tenant-a"));
+});
+
+test("CEO Emergency Stop is global and blocks a tenant task before calling Gemini", async () => {
+  const { createHash } = await import("node:crypto");
+  const token = "emergency-stop-tenant-token";
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  let providerCalled = false;
+  const db = {
+    prepare(sql) {
+      let args = [];
+      return {
+        bind(...values) { args = values; return this; },
+        async first() {
+          if (sql.includes("FROM arohi_devices")) return args[0] === tokenHash ? { id: "tenant-device", owner_id: "tenant-a" } : null;
+          if (sql.includes("feature_key = 'emergency_stop'")) return { enabled: 1 };
+          return null;
+        },
+        async all() { return { results: [{ feature_key: "employee_beta", enabled: 1 }] }; }
+      };
+    }
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { providerCalled = true; throw new Error("Gemini must not be called while stopped"); };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/tasks/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: JSON.stringify({ taskId: "task-blocked" })
+    }), { DB: db, GEMINI_API_KEY: "server-only-test-key" });
+    assert.equal(response.status, 423);
+    assert.match((await response.json()).error, /Emergency Stop/);
+    assert.equal(providerCalled, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("only the primary CEO identity can activate or clear Emergency Stop", async () => {
+  const { createHash } = await import("node:crypto");
+  const token = "emergency-stop-owner-token";
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      let args = [];
+      return {
+        bind(...values) { args = values; return this; },
+        async first() {
+          if (sql.includes("FROM arohi_devices")) return args[0] === tokenHash ? { id: "owner-device", owner_id: "primary-owner" } : null;
+          return null;
+        },
+        async run() { writes.push({ sql, args }); return { success: true }; }
+      };
+    }
+  };
+  const response = await worker.fetch(new Request("https://example.test/api/admin/emergency-stop", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+    body: JSON.stringify({ enabled: true })
+  }), { DB: db });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).emergencyStop, true);
+  assert.ok(writes.some(x => x.sql.includes("emergency_stop") && x.args[0] === 1));
+  assert.ok(writes.some(x => x.sql.includes("company.emergency_stop.activated")));
+});
