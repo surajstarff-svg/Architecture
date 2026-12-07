@@ -80,8 +80,12 @@ private Runnable timerRunnable;
         buildScreen();
         restoreChatState();
         if (chat.length() == 0) {
-            addLine("Arohi AI", "नमस्ते सर! मैं आपकी AI मैनेजर हूँ। नीचे माइक दबाकर हिंदी में बात करें।");
+            addLine("Arohi AI", "नमस्ते सर! मैं आपकी AI मैनेजर हूँ। मुझे बुलाने के लिए ‘आरोही’ कहें।");
         }
+        wakeListening = true;
+        if (listenButton != null) listenButton.setText("■ सुनना बंद करें");
+        setVoiceStatus("‘आरोही’ कहकर मुझे बुलाएँ।");
+        startListening();
     }
 
     private int dp(int n) {
