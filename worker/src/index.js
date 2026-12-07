@@ -209,6 +209,10 @@ export default {
         }
         return json({ ok: true, invites, note: "No account cap. Generate more invitation batches whenever needed; each code is single-use." }, 201, headers);
       }
+      if (url.pathname === "/api/admin/audit" && request.method === "GET") {
+        const rows = await env.DB.prepare("SELECT audit_id, owner_id, actor_id, event_type, detail, created_at FROM arohi_audit_log ORDER BY created_at DESC LIMIT 200").all();
+        return json({ ok: true, events: rows.results || [] }, 200, headers);
+      }
       if (url.pathname === "/api/admin/overview" && request.method === "GET") {
         const [users, employees, tasks, approvals] = await Promise.all([
           env.DB.prepare("SELECT COUNT(*) AS total FROM arohi_users WHERE role = 'user'").first(),
