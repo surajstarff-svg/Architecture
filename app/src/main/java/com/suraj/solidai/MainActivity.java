@@ -936,17 +936,25 @@ private String sendToAI(String question) throws Exception {
     }
 
     private void showCompanyControl() {
-        String message = "कंपनी का अधिकार क्रम\n\n"
-                + "आप — Owner / CEO / Final Authority\n"
-                + "Arohi AI — Chief AI Manager\n"
-                + "AI Employees — Arohi की टीम\n\n"
-                + "Arohi आपके निर्देश लेगी, काम को विभागों में बाँटेगी और आपको रिपोर्ट देगी। "
-                + "बाहरी या संवेदनशील कार्रवाई से पहले आपकी स्पष्ट मंजूरी जरूरी होगी।\n\n"
-                + "टीम के वास्तविक parallel AI agents और सर्वर-आधारित task execution अगले विकास चरण में जोड़े जाएँगे; यह स्क्रीन अभी अधिकार और नियंत्रण का आधार है।";
+        String departments = prefs.getString("arohi_departments", "");
+        String message = "कंपनी का अधिकार क्रम\\n\\n"
+                + "आप — Owner / CEO / Final Authority\\n"
+                + "Arohi AI — Chief AI Manager\\n"
+                + "AI Employees — Arohi की टीम\\n\\n"
+                + "विभाग:\\n" + (departments.isEmpty() ? "अभी विभाग नहीं जोड़े गए।" : departments.replace("\\\\n", "\\n"))
+                + "\\n\\nArohi आपके निर्देश लेगी, विभागों में काम बाँटने की योजना बनाएगी और रिपोर्ट देगी। "
+                + "बाहरी या संवेदनशील कार्रवाई से पहले आपकी स्पष्ट मंजूरी जरूरी होगी।\\n\\n"
+                + "नोट: वास्तविक parallel AI agents और स्वचालित सर्वर task execution अभी लागू नहीं हैं।";
         new AlertDialog.Builder(this)
                 .setTitle("👑 Arohi AI Company")
                 .setMessage(message)
-                .setPositiveButton("ठीक है", null)
+                .setPositiveButton("विभाग जोड़ें", (dialog, which) -> promptForEntry("नया विभाग", "जैसे: डिजाइन, रिसर्च, टेस्टिंग", value -> {
+                    String existing = prefs.getString("arohi_departments", "");
+                    String updated = existing.isEmpty() ? value : existing + "\\\\n" + value;
+                    prefs.edit().putString("arohi_departments", updated).apply();
+                    showCompanyControl();
+                }))
+                .setNegativeButton("बंद करें", null)
                 .show();
     }
 
