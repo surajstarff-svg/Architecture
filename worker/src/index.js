@@ -258,6 +258,7 @@ export default {
         await env.DB.prepare("INSERT INTO arohi_audit_log (audit_id, owner_id, actor_id, event_type, detail) VALUES (?, 'primary-owner', 'primary-owner', ?, ?)").bind(randomToken(12), body.enabled ? "company.emergency_stop.activated" : "company.emergency_stop.cleared", body.enabled ? "CEO activated global emergency stop" : "CEO cleared global emergency stop").run();
         if (body.enabled) {
           await env.DB.prepare("UPDATE arohi_tasks SET status = 'cancelled', execution_error = 'Cancelled by CEO Emergency Stop.', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE status IN ('queued','in_progress','waiting_approval')").run();
+          await env.DB.prepare("UPDATE arohi_manager_runs SET status = 'cancelled', execution_error = 'CEO Emergency Stop activated.', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE status IN ('pending','in_progress')").run();
           await env.DB.prepare("UPDATE arohi_action_approvals SET status = 'expired' WHERE status = 'pending'").run();
         }
         return json({ ok: true, emergencyStop: body.enabled }, 200, headers);
