@@ -468,25 +468,45 @@ private Runnable timerRunnable;
     }
 
     private void showEmployeeTestCenter() {
-        String[] checks = new String[]{
-                "माइक्रोफोन अनुमति",
-                "वॉइस सेवा उपलब्धता",
-                "Shared Memory API कनेक्शन",
-                "कर्मचारी प्रोफाइल मौजूद",
-                "कार्य सूची मौजूद"
-        };
-        boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
-        boolean service = SpeechRecognizer.isRecognitionAvailable(this);
-        boolean token = !prefs.getString("device_token", "").isEmpty();
-        boolean team = !prefs.getString("arohi_team_members", "").isEmpty();
-        boolean tasks = !prefs.getString("arohi_tasks", "").isEmpty();
-        boolean[] results = new boolean[]{mic, service, token, team, tasks};
-        StringBuilder report = new StringBuilder("डिवाइस जाँच रिपोर्ट\\n\\n");
-        for (int i = 0; i < checks.length; i++) report.append(results[i] ? "✓ " : "○ ").append(checks[i]).append(results[i] ? " — उपलब्ध" : " — अभी सेट नहीं").append("\\n");
-        report.append("\\nयह ऐप/डिवाइस की बेसिक जाँच है, किसी AI कर्मचारी के काम की गुणवत्ता का प्रमाण नहीं।");
-        new AlertDialog.Builder(this).setTitle("✓ टेस्ट सेंटर")
-                .setMessage(report.toString()).setPositiveButton("फिर जाँचें", (d, w) -> showEmployeeTestCenter())
-                .setNegativeButton("बंद करें", null).show();
+        Toast.makeText(this, "डिवाइस और क्लाउड Workspace की जाँच हो रही है…", Toast.LENGTH_SHORT).show();
+        networkExecutor.execute(() -> {
+            boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+            boolean speech = SpeechRecognizer.isRecognitionAvailable(this);
+            boolean session = false;
+            boolean team = false;
+            boolean tasks = false;
+            String cloudError = "";
+            try {
+                JSONObject account = ownerApiRequest("/api/session", "GET", null);
+                session = account.optBoolean("ok", false);
+                JSONObject employees = ownerApiRequest("/api/employees", "GET", null);
+                team = employees.optJSONArray("employees") != null;
+                JSONObject work = ownerApiRequest("/api/tasks", "GET", null);
+                tasks = work.optJSONArray("tasks") != null;
+            } catch (Exception error) {
+                cloudError = error.getMessage();
+            }
+            boolean[] results = new boolean[]{mic, speech, session, team, tasks};
+            String[] checks = new String[]{
+                    "माइक्रोफोन अनुमति",
+                    "वॉइस पहचान सेवा",
+                    "क्लाउड अकाउंट / Token कनेक्शन",
+                    "क्लाउड कर्मचारी सूची API",
+                    "क्लाउड कार्य सूची API"
+            };
+            StringBuilder report = new StringBuilder("डिवाइस और क्लाउड जाँच रिपोर्ट\\n\\n");
+            for (int i = 0; i < checks.length; i++) {
+                report.append(results[i] ? "✓ " : "○ ").append(checks[i])
+                        .append(results[i] ? " — उपलब्ध" : " — अभी उपलब्ध नहीं").append("\\n");
+            }
+            if (!cloudError.isEmpty()) report.append("\\nक्लाउड संदेश: ").append(cloudError);
+            report.append("\\n\\nयह कनेक्शन और API उपलब्धता की जाँच है; यह AI परिणामों की गुणवत्ता का प्रमाण नहीं।");
+            String finalReport = report.toString();
+            mainHandler.post(() -> new AlertDialog.Builder(this).setTitle("✓ टेस्ट सेंटर")
+                    .setMessage(finalReport)
+                    .setPositiveButton("फिर जाँचें", (d, w) -> showEmployeeTestCenter())
+                    .setNegativeButton("बंद करें", null).show());
+        });
     }
 
     private void showMemoryPanel() {
