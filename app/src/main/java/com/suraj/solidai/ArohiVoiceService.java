@@ -176,6 +176,42 @@ public class ArohiVoiceService extends Service implements TextToSpeech.OnInitLis
         });
     }
 
+    private boolean shouldDelegateToManager(String question) {
+        String q = question == null ? "" : question.toLowerCase(Locale.ROOT);
+        String[] words = {"बनाओ", "बनाना", "तैयार करो", "लिखो", "ड्राफ्ट", "प्लान बनाओ", "काम बाँटो", "काम करो", "रिसर्च करो", "स्क्रिप्ट", "कैप्शन", "कंटेंट", "आइडिया दो", "विश्लेषण करो", "तुलना करो", "create", "draft", "write", "prepare", "plan", "research", "analyze", "analyse", "summarize", "script", "caption", "content"};
+        for (String word : words) if (q.contains(word)) return true;
+        return false;
+    }
+
+    private JSONObject managerRequest(String path, JSONObject payload, String token) throws Exception {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL("https://solid-ai-api.surajstarff.workers.dev" + path).openConnection();
+            c.setRequestMethod("POST"); c.setConnectTimeout(15000); c.setReadTimeout(45000); c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            c.setRequestProperty("Authorization", "Bearer " + token);
+            try (OutputStream out = c.getOutputStream()) { out.write(payload.toString().getBytes("UTF-8")); }
+            int status = c.getResponseCode();
+            InputStream in = status >= 200 && status < 300 ? c.getInputStream() : c.getErrorStream();
+            if (in == null) throw new Exception("Manager response unavailable");
+            StringBuilder body = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(in, "UTF-8"))) { String line; while ((line = reader.readLine()) != null) body.append(line); }
+            JSONObject result = new JSONObject(body.toString());
+            if (status < 200 || status >= 300 || !result.optBoolean("ok", false)) throw new Exception(result.optString("error", "Manager request failed"));
+            return result;
+        } finally { if (c != null) c.disconnect(); }
+    }
+
+    private String runManagerForVoice(String question, String token) throws Exception {
+        JSONObject plan = managerRequest("/api/manager/plan", new JSONObject().put("goal", question), token);
+        String batchId = plan.optString("batch_id", "");
+        if (!batchId.matches("mgr_[a-f0-9]{24}")) throw new Exception("Manager batch ID missing");
+        JSONObject result = managerRequest("/api/manager/run", new JSONObject().put("batchId", batchId), token);
+        JSONArray tasks = result.optJSONArray("tasks");
+        int count = tasks == null ? 0 : tasks.length();
+        return "जी सर, आपका काम टीम को सौंपा गया। " + count + " टास्क प्रोसेस हुए। आरोही की समीक्षा: " + result.optString("review", "समीक्षा अभी उपलब्ध नहीं है।");
+    }
+
     private String sendToAI(String question) throws Exception {
         HttpURLConnection connection = null;
         try {
@@ -188,6 +224,9 @@ public class ArohiVoiceService extends Service implements TextToSpeech.OnInitLis
             String deviceToken = getSharedPreferences("solid_memory", MODE_PRIVATE).getString("device_token", "");
             if (!deviceToken.isEmpty()) {
                 connection.setRequestProperty("Authorization", "Bearer " + deviceToken);
+            }
+            if (!deviceToken.isEmpty() && shouldDelegateToManager(question)) {
+                return runManagerForVoice(question, deviceToken);
             }
             JSONObject payload = new JSONObject();
             payload.put("message", question);
