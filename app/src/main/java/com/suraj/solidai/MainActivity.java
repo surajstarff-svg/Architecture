@@ -84,6 +84,9 @@ private Runnable timerRunnable;
         tts = new TextToSpeech(this, this);
         buildScreen();
         restoreChatState();
+        if (prefs.getString("device_token", "").isEmpty()) {
+            mainHandler.postDelayed(this::showDevicePairingDialog, 900);
+        }
         if (chat.length() == 0) {
             addLine("Arohi AI", "नमस्ते सर! मैं आपकी AI मैनेजर हूँ। मुझे बुलाने के लिए ‘आरोही’ कहें।");
         }
@@ -92,6 +95,28 @@ private Runnable timerRunnable;
         } else {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO);
         }
+    }
+
+    private void showDevicePairingDialog() {
+        EditText tokenInput = new EditText(this);
+        tokenInput.setSingleLine(true);
+        tokenInput.setHint("वेबसाइट से बनाया गया Android Token");
+        tokenInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        new AlertDialog.Builder(this)
+                .setTitle("Arohi Owner Pairing")
+                .setMessage("Shared Memory चालू करने के लिए अपनी Arohi वेबसाइट से बनाया गया Android Token यहाँ दर्ज करें। Token किसी के साथ साझा न करें।")
+                .setView(tokenInput)
+                .setPositiveButton("सुरक्षित रूप से जोड़ें", (dialog, which) -> {
+                    String token = tokenInput.getText().toString().trim();
+                    if (token.matches("[a-fA-F0-9]{64}")) {
+                        prefs.edit().putString("device_token", token).apply();
+                        Toast.makeText(this, "यह डिवाइस Owner खाते से जुड़ गया।", Toast.LENGTH_LONG).show();
+                    } else {
+                        Toast.makeText(this, "Token सही प्रारूप में नहीं है। Settings से दोबारा जोड़ें।", Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton("अभी नहीं", null)
+                .show();
     }
 
     private int dp(int n) {
@@ -649,6 +674,10 @@ private String sendToAI(String question) throws Exception {
         connection.setRequestProperty(
                 "Content-Type", "application/json; charset=UTF-8"
         );
+        String deviceToken = prefs.getString("device_token", "");
+        if (!deviceToken.isEmpty()) {
+            connection.setRequestProperty("Authorization", "Bearer " + deviceToken);
+        }
 
         JSONObject payload = new JSONObject();
         payload.put("message", question);
