@@ -15,6 +15,7 @@ import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.view.Gravity;
 import android.view.inputmethod.EditorInfo;
 import android.view.View;
@@ -169,39 +170,31 @@ private Runnable timerRunnable;
         subtitle.setPadding(0, 0, 0, dp(4));
         rootLayout.addView(subtitle, new LinearLayout.LayoutParams(-1, dp(24)));
 
-        LinearLayout controls = new LinearLayout(this);
-        controls.setOrientation(LinearLayout.HORIZONTAL);
-        controls.setGravity(Gravity.CENTER);
-        Button company = new Button(this);
-        company.setText("👑 कंपनी");
-        styleButton(company, false);
-        company.setOnClickListener(v -> showCompanyControl());
-        controls.addView(company, new LinearLayout.LayoutParams(0, dp(42), 1));
-
-        Button memory = new Button(this);
-        memory.setText(prefs.getBoolean("memory_enabled", false) ? "🧠 मेमोरी ON" : "🧠 मेमोरी OFF");
-        styleButton(memory, false);
-        LinearLayout.LayoutParams memoryParams = new LinearLayout.LayoutParams(0, dp(42), 1);
-        memoryParams.setMargins(dp(6), 0, 0, 0);
-        controls.addView(memory, memoryParams);
-        memory.setOnClickListener(v -> toggleMemory(memory));
-
-        Button clearChat = new Button(this);
-        clearChat.setText("🧹 चैट साफ");
-        styleButton(clearChat, false);
-        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(0, dp(42), 1);
-        clearParams.setMargins(dp(6), 0, 0, 0);
-        controls.addView(clearChat, clearParams);
-        clearChat.setOnClickListener(v -> confirmClearChat());
-        rootLayout.addView(controls);
+        voiceStatus = label("बोलने के लिए ‘आरोही’ कहें", 15, Color.rgb(170,190,245));
+        voiceStatus.setGravity(Gravity.CENTER);
+        voiceStatus.setPadding(0, dp(14), 0, dp(14));
+        rootLayout.addView(voiceStatus, new LinearLayout.LayoutParams(-1, dp(58)));
 
         Button mic = new Button(this);
-        mic.setText("🎙  हिंदी में बोलें");
+        mic.setText("🎙  आरोही को सुनना शुरू करें");
         styleButton(mic, true);
         LinearLayout.LayoutParams micParams = new LinearLayout.LayoutParams(-1, dp(44));
         micParams.setMargins(0, dp(4), 0, dp(4));
         rootLayout.addView(mic, micParams);
-        mic.setOnClickListener(v -> startListening());
+        listenButton = mic;
+        mic.setOnClickListener(v -> {
+            if (wakeListening) {
+                wakeListening = false;
+                if (recognizer != null) { recognizer.cancel(); recognizer.destroy(); recognizer = null; }
+                mic.setText("🎙  आरोही को सुनना शुरू करें");
+                setVoiceStatus("सुनना बंद है। शुरू करने के लिए बटन दबाएँ।");
+            } else {
+                wakeListening = true;
+                mic.setText("■ सुनना बंद करें");
+                setVoiceStatus("माइक्रोफोन अनुमति मिलने पर ‘आरोही’ सुनूँगी।");
+                startListening();
+            }
+        });
 
         chatCard = new LinearLayout(this);
         chatCard.setOrientation(LinearLayout.VERTICAL);
@@ -216,7 +209,7 @@ private Runnable timerRunnable;
         chatCard.addView(scroll, new LinearLayout.LayoutParams(-1, -1));
         LinearLayout.LayoutParams chatParams = new LinearLayout.LayoutParams(-1, 0, 1);
         chatParams.setMargins(0, dp(4), 0, dp(6));
-        rootLayout.addView(chatCard, chatParams);
+        chatCard.setVisibility(View.GONE);
 
         LinearLayout composer = new LinearLayout(this);
         composer.setOrientation(LinearLayout.HORIZONTAL);
@@ -253,7 +246,7 @@ private Runnable timerRunnable;
             }
             return false;
         });
-        rootLayout.addView(composer);
+        composer.setVisibility(View.GONE);
 
         TextView note = label("Arohi: आपकी मैनेजर  •  आप: Owner / CEO", 9, Color.GRAY);
         note.setGravity(Gravity.CENTER);
@@ -269,6 +262,11 @@ private Runnable timerRunnable;
             int result = tts.setLanguage(new Locale("hi", "IN"));
             ttsReady = result != TextToSpeech.LANG_MISSING_DATA &&
                        result != TextToSpeech.LANG_NOT_SUPPORTED;
+            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                @Override public void onStart(String id) {}
+                @Override public void onDone(String id) { if ("arohi_reply".equals(id)) scheduleWakeListening(350); }
+                @Override public void onError(String id) { if ("arohi_reply".equals(id)) scheduleWakeListening(700); }
+            });
         }
     }
 
@@ -332,7 +330,36 @@ private Runnable timerRunnable;
     }
 
     private void speak(String text) {
-        if (ttsReady) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "solid_reply");
+        if (ttsReady) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "arohi_reply");
+        else if (wakeListening) scheduleWakeListening(1000);
+    }
+
+    private void setVoiceStatus(String message) {
+        if (voiceStatus != null) voiceStatus.setText(message);
+    }
+
+    private void scheduleWakeListening(long delayMs) {
+        if (!wakeListening || isFinishing()) return;
+        mainHandler.postDelayed(() -> {
+            if (wakeListening && !waitingForAI && !isFinishing()) startListening();
+        }, delayMs);
+    }
+
+    private void handleWakePhrase(String recognised) {
+        String text = recognised == null ? "" : recognised.trim();
+        String command = text.replaceFirst("(?i)^(आरोही|अरोही|arohi)[,\\s।!:-]*", "").trim();
+        if (command.equals(text)) {
+            setVoiceStatus("‘आरोही’ कहकर बुलाएँ।");
+            scheduleWakeListening(450);
+            return;
+        }
+        if (command.isEmpty()) {
+            setVoiceStatus("जी सर, बोलिए।");
+            speak("जी सर, बोलिए।");
+            return;
+        }
+        setVoiceStatus("आपकी बात समझ रही हूँ…");
+        handleCommand(command);
     }
 
     private void startListening() {
@@ -347,15 +374,16 @@ private Runnable timerRunnable;
         if (recognizer != null) recognizer.destroy();
         recognizer = SpeechRecognizer.createSpeechRecognizer(this);
         recognizer.setRecognitionListener(new RecognitionListener() {
-            @Override public void onReadyForSpeech(Bundle p) { addLine("Arohi AI", "सुन रही हूँ..."); }
+            @Override public void onReadyForSpeech(Bundle p) { setVoiceStatus("🎙 सुन रही हूँ — पहले ‘आरोही’ कहें।"); }
             @Override public void onBeginningOfSpeech() {}
             @Override public void onRmsChanged(float r) {}
             @Override public void onBufferReceived(byte[] b) {}
             @Override public void onEndOfSpeech() {}
-            @Override public void onError(int e) { addLine("Arohi AI", "आवाज़ समझ नहीं आई। फिर से कोशिश करें।"); }
+            @Override public void onError(int e) { if (wakeListening) scheduleWakeListening(900); else setVoiceStatus("आवाज़ समझ नहीं आई। फिर शुरू करें।"); }
             @Override public void onResults(Bundle b) {
                 ArrayList<String> results = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                if (results != null && !results.isEmpty()) handleCommand(results.get(0));
+                if (results != null && !results.isEmpty()) handleWakePhrase(results.get(0));
+                else if (wakeListening) scheduleWakeListening(500);
             }
             @Override public void onPartialResults(Bundle b) {}
             @Override public void onEvent(int t, Bundle p) {}
@@ -365,7 +393,8 @@ private Runnable timerRunnable;
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN");
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN");
         i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
-        recognizer.startListening(i);
+        try { recognizer.startListening(i); }
+        catch (Exception e) { if (wakeListening) scheduleWakeListening(1200); }
     }
 
     private String cleanAnswer(String text) {
@@ -413,6 +442,7 @@ private Runnable timerRunnable;
         String unit = m.group(2);
         long duration = unit.startsWith("सेक") ? amount * 1000L
                 : unit.equals("मिनट") ? amount * 60000L : amount * 3600000L;
+        wakeListening = false;
         if (timerRunnable != null) mainHandler.removeCallbacks(timerRunnable);
         timerRunnable = () -> {
             timerRunnable = null;
