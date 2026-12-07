@@ -2,6 +2,12 @@ name: Deploy Arohi AI Worker
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'worker/**'
+      - 'wrangler.toml'
+      - '.github/workflows/deploy-worker.yml'
 
 permissions:
   contents: read
