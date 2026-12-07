@@ -200,6 +200,14 @@ private Runnable timerRunnable;
         header.addView(themeButton, new LinearLayout.LayoutParams(dp(112), dp(42)));
         rootLayout.addView(header);
 
+        Button pairButton = new Button(this);
+        pairButton.setText("🔐 Owner / Android डिवाइस जोड़ें");
+        styleButton(pairButton, false);
+        LinearLayout.LayoutParams pairParams = new LinearLayout.LayoutParams(-1, dp(42));
+        pairParams.setMargins(0, dp(4), 0, dp(4));
+        rootLayout.addView(pairButton, pairParams);
+        pairButton.setOnClickListener(v -> showDevicePairingDialog());
+
         TextView subtitle = label("आपकी हिंदी AI मैनेजर  •  OWNER / CEO CONTROL", 11, Color.rgb(160,177,220));
         subtitle.setGravity(Gravity.CENTER);
         subtitle.setPadding(0, 0, 0, dp(4));
