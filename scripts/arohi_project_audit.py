@@ -65,7 +65,7 @@ def main():
         if ANDROID.exists():
             android_source = ANDROID.read_text(encoding="utf-8")
             android_match = re.search(r'AI_API_URL\s*=\s*"([^"]+)"', android_source)
-            web_base_match = re.search(r'const\\s+AROHI_API\\s*=\\s*"(https://[^"]+)"', source)
+            web_base_match = re.search(r'const\s+AROHI_API\s*=\s*"(https://[^"]+)"', source)
             web_uses_chat = 'AROHI_API + "/api/chat"' in source
             if not android_match or not web_base_match or not web_uses_chat:
                 errors.append("Could not verify the AI chat endpoint in both clients")
