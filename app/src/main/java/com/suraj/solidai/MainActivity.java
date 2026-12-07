@@ -119,6 +119,28 @@ private Runnable timerRunnable;
                 .show();
     }
 
+    private void showSettingsDialog() {
+        String[] items = new String[]{"वॉइस और वेक-वर्ड", "मैनेजर और कर्मचारी", "कंपनी और विभाग", "Employee Test Center", "मेमोरी और ज्ञान", "थीम बदलें", "Owner / Android डिवाइस जोड़ें"};
+        new AlertDialog.Builder(this).setTitle("⚙ Arohi Settings").setItems(items, (dialog, which) -> {
+            if (which == 5) {
+                lightTheme = !lightTheme;
+                prefs.edit().putBoolean("light_theme", lightTheme).apply();
+                applyTheme();
+            } else if (which == 6) {
+                showDevicePairingDialog();
+            } else {
+                String[] notes = new String[]{
+                        "वेक-वर्ड, भाषा और सुनने के व्यवहार की सेटिंग यहाँ व्यवस्थित की जाएगी।",
+                        "आरोही की टीम, कर्मचारी भूमिकाएँ और कार्य-वितरण।",
+                        "कंपनियों, विभागों और उनके कार्यों का प्रबंधन।",
+                        "कर्मचारी टेस्ट, परिणाम, त्रुटियाँ और रिपोर्ट।",
+                        "Owner की अनुमति से सुरक्षित साझा मेमोरी।"
+                };
+                new AlertDialog.Builder(this).setTitle(items[which]).setMessage(notes[which]).setPositiveButton("ठीक है", null).show();
+            }
+        }).setNegativeButton("बंद करें", null).show();
+    }
+
     private int dp(int n) {
         return (int)(n * getResources().getDisplayMetrics().density);
     }
@@ -193,24 +215,13 @@ private Runnable timerRunnable;
         header.addView(title, new LinearLayout.LayoutParams(0, dp(46), 1));
 
         themeButton = new Button(this);
-        themeButton.setText("☀️ Light");
+        themeButton.setText("⚙");
         styleButton(themeButton, false);
-        themeButton.setOnClickListener(v -> {
-            lightTheme = !lightTheme;
-            prefs.edit().putBoolean("light_theme", lightTheme).apply();
-            applyTheme();
-        });
-        header.addView(themeButton, new LinearLayout.LayoutParams(dp(getResources().getConfiguration().screenWidthDp < 360 ? 92 : 112), dp(42)));
+        themeButton.setTextSize(22);
+        themeButton.setContentDescription("Arohi Settings");
+        themeButton.setOnClickListener(v -> showSettingsDialog());
+        header.addView(themeButton, new LinearLayout.LayoutParams(dp(48), dp(44)));
         rootLayout.addView(header);
-
-        Button pairButton = new Button(this);
-        pairButton.setText("🔐 Owner / Android डिवाइस जोड़ें");
-        pairButton.setTextSize(getResources().getConfiguration().screenWidthDp < 360 ? 11 : 13);
-        styleButton(pairButton, false);
-        LinearLayout.LayoutParams pairParams = new LinearLayout.LayoutParams(-1, dp(42));
-        pairParams.setMargins(0, dp(4), 0, dp(4));
-        rootLayout.addView(pairButton, pairParams);
-        pairButton.setOnClickListener(v -> showDevicePairingDialog());
 
         TextView subtitle = label("आपकी हिंदी AI मैनेजर  •  OWNER / CEO CONTROL", 11, Color.rgb(160,177,220));
         subtitle.setGravity(Gravity.CENTER);
@@ -223,6 +234,40 @@ private Runnable timerRunnable;
         rootLayout.addView(voiceStatus, new LinearLayout.LayoutParams(-1, dp(compactHeightForLayout() ? 42 : 52)));
 
         voiceStatus.setText("‘आरोही’ कहकर बोलें — कोई बटन दबाने की जरूरत नहीं");
+
+        TextView monogram = label("A", 38, Color.WHITE);
+        monogram.setTypeface(Typeface.SERIF, Typeface.BOLD_ITALIC);
+        monogram.setGravity(Gravity.CENTER);
+        GradientDrawable orb = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{Color.rgb(52, 229, 255), Color.rgb(60, 105, 255), Color.rgb(153, 67, 255)});
+        orb.setShape(GradientDrawable.OVAL);
+        orb.setStroke(dp(2), Color.rgb(196, 232, 255));
+        monogram.setBackground(orb);
+        monogram.setElevation(dp(14));
+        LinearLayout.LayoutParams orbParams = new LinearLayout.LayoutParams(dp(70), dp(70));
+        orbParams.gravity = Gravity.CENTER;
+        orbParams.setMargins(0, dp(2), 0, dp(4));
+        rootLayout.addView(monogram, orbParams);
+
+        LinearLayout dashboard = new LinearLayout(this);
+        dashboard.setOrientation(LinearLayout.VERTICAL);
+        String[][] tiles = new String[][]{{"♟  टीम प्रबंधन", "कर्मचारी और भूमिकाएँ"}, {"▣  कार्य केंद्र", "काम और प्रगति"}, {"✓  टेस्ट सेंटर", "कर्मचारी गुणवत्ता जाँच"}, {"✧  मेमोरी", "ज्ञान और निर्देश"}};
+        for (int row = 0; row < 2; row++) {
+            LinearLayout tileRow = new LinearLayout(this);
+            tileRow.setOrientation(LinearLayout.HORIZONTAL);
+            for (int col = 0; col < 2; col++) {
+                String[] tile = tiles[row * 2 + col];
+                TextView tileView = label(tile[0] + "\\n" + tile[1], 11, Color.rgb(231, 239, 255));
+                tileView.setGravity(Gravity.CENTER);
+                tileView.setPadding(dp(5), dp(4), dp(5), dp(4));
+                tileView.setBackground(rounded(Color.rgb(20, 32, 65), Color.rgb(77, 119, 210)));
+                LinearLayout.LayoutParams tileParams = new LinearLayout.LayoutParams(0, dp(compactHeightForLayout() ? 38 : 46), 1);
+                tileParams.setMargins(dp(3), dp(2), dp(3), dp(2));
+                tileRow.addView(tileView, tileParams);
+            }
+            dashboard.addView(tileRow);
+        }
+        rootLayout.addView(dashboard, new LinearLayout.LayoutParams(-1, dp(compactHeightForLayout() ? 82 : 98)));
 
         chatCard = new LinearLayout(this);
         chatCard.setOrientation(LinearLayout.VERTICAL);
