@@ -225,7 +225,7 @@ export default {
       if (url.pathname === "/api/admin/features" && request.method === "POST") {
         const body = await readJson(request, 3000);
         const key = typeof body?.key === "string" ? body.key.trim() : "";
-        const allowed = new Set(["voice", "memory", "team", "tasks"]);
+        const allowed = new Set(["voice", "memory"]);
         if (!allowed.has(key) || typeof body?.enabled !== "boolean") return json({ ok: false, error: "Unsupported feature or invalid enabled value." }, 400, headers);
         await env.DB.prepare("INSERT INTO arohi_feature_flags (feature_key, enabled, updated_by) VALUES (?, ?, ?) ON CONFLICT(feature_key) DO UPDATE SET enabled = excluded.enabled, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), updated_by = excluded.updated_by").bind(key, body.enabled ? 1 : 0, admin.owner_id).run();
         return json({ ok: true, key, enabled: body.enabled }, 200, headers);
@@ -288,6 +288,8 @@ export default {
       if (!env.DB) return json({ ok: false, error: "Memory database is unavailable." }, 503, headers);
       const device = await authenticateDevice(request, env);
       if (!device) return json({ ok: false, error: "Device is not paired or its access was revoked." }, 401, headers);
+      const memoryPolicy = await env.DB.prepare("SELECT enabled FROM arohi_feature_flags WHERE feature_key = 'memory' LIMIT 1").first();
+      if (memoryPolicy && !Boolean(memoryPolicy.enabled)) return json({ ok: false, error: "Cloud memory is currently disabled by the Owner." }, 403, headers);
 
       if (request.method === "GET") {
         const rows = await env.DB.prepare(
