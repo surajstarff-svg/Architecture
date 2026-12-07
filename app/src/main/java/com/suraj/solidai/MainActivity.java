@@ -348,33 +348,123 @@ private Runnable timerRunnable;
     }
 
     private void showTeamManagement() {
-        String saved = prefs.getString("arohi_team_members", "");
-        String message = saved.isEmpty() ? "अभी कोई कर्मचारी प्रोफाइल नहीं जोड़ी गई है।" : saved.replace("\\n", "\n");
-        new AlertDialog.Builder(this).setTitle("♟ टीम प्रबंधन")
-                .setMessage("Owner / CEO: आप\nAI Manager: Arohi\n\nकर्मचारी सूची:\n" + message)
-                .setPositiveButton("कर्मचारी जोड़ें", (d, w) -> promptForEntry("कर्मचारी का नाम और भूमिका", "जैसे: रीना — डिजाइन", value -> {
-                    String existing = prefs.getString("arohi_team_members", "");
-                    String updated = existing.isEmpty() ? value : existing + "\\n" + value;
-                    prefs.edit().putString("arohi_team_members", updated).apply();
-                    showTeamManagement();
-                }))
-                .setNeutralButton("Cloud Employee Workspace खोलें", (d, w) -> openWeb("https://surajstarff-svg.github.io/Arohi/account.html"))
-                .setNegativeButton("बंद करें", null).show();
+        networkExecutor.execute(() -> {
+            try {
+                JSONObject response = ownerApiRequest("/api/employees", "GET", null);
+                JSONArray employees = response.optJSONArray("employees");
+                StringBuilder summary = new StringBuilder("Owner / CEO: आप\\nAI Manager: Arohi\\n\\nक्लाउड कर्मचारी सूची:\\n");
+                if (employees == null || employees.length() == 0) {
+                    summary.append("अभी कोई कर्मचारी प्रोफाइल नहीं है।");
+                } else {
+                    for (int i = 0; i < employees.length(); i++) {
+                        JSONObject employee = employees.optJSONObject(i);
+                        if (employee == null) continue;
+                        summary.append("• ").append(employee.optString("display_name", "कर्मचारी"))
+                                .append(" — ").append(employee.optString("department", "general"))
+                                .append(" (").append(employee.optString("status", "active")).append(")\\n");
+                    }
+                }
+                String text = summary.toString();
+                mainHandler.post(() -> new AlertDialog.Builder(this).setTitle("♟ क्लाउड टीम प्रबंधन")
+                        .setMessage(text)
+                        .setPositiveButton("कर्मचारी जोड़ें", (d, w) -> promptForEntry("नए कर्मचारी का नाम", "जैसे: रीना", name -> {
+                            networkExecutor.execute(() -> {
+                                try {
+                                    JSONObject body = new JSONObject().put("name", name).put("department", "general");
+                                    ownerApiRequest("/api/employees", "POST", body);
+                                    mainHandler.post(() -> {
+                                        Toast.makeText(this, "कर्मचारी क्लाउड अकाउंट में सेव हुआ।", Toast.LENGTH_LONG).show();
+                                        showTeamManagement();
+                                    });
+                                } catch (Exception error) {
+                                    mainHandler.post(() -> Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show());
+                                }
+                            });
+                        }))
+                        .setNeutralButton("पूरा Cloud Workspace", (d, w) -> openWeb("https://surajstarff-svg.github.io/Arohi/account.html"))
+                        .setNegativeButton("बंद करें", null).show());
+            } catch (Exception error) {
+                mainHandler.post(() -> new AlertDialog.Builder(this).setTitle("क्लाउड टीम उपलब्ध नहीं")
+                        .setMessage(error.getMessage() + "\\n\\nइंटरनेट और इसी अकाउंट का Android Token जाँचें।")
+                        .setPositiveButton("फिर कोशिश करें", (d, w) -> showTeamManagement())
+                        .setNegativeButton("Cloud Workspace", (d, w) -> openWeb("https://surajstarff-svg.github.io/Arohi/account.html"))
+                        .show());
+            }
+        });
     }
 
     private void showWorkCenter() {
-        String saved = prefs.getString("arohi_tasks", "");
-        String message = saved.isEmpty() ? "अभी कोई कार्य दर्ज नहीं है।" : saved.replace("\\n", "\n");
-        new AlertDialog.Builder(this).setTitle("▣ कार्य केंद्र")
-                .setMessage("कार्य सूची और स्थिति:\n" + message + "\n\nनोट: ये आपके डिवाइस पर सेव किए गए कार्य हैं; AI कर्मचारियों को स्वतः निष्पादित नहीं करते।")
-                .setPositiveButton("नया कार्य", (d, w) -> promptForEntry("कार्य का विवरण", "कार्य लिखें…", value -> {
-                    String existing = prefs.getString("arohi_tasks", "");
-                    String updated = existing.isEmpty() ? "बाकी: " + value : existing + "\\nबाकी: " + value;
-                    prefs.edit().putString("arohi_tasks", updated).apply();
-                    showWorkCenter();
-                }))
-                .setNeutralButton("Cloud Task Center खोलें", (d, w) -> openWeb("https://surajstarff-svg.github.io/Arohi/account.html"))
-                .setNegativeButton("बंद करें", null).show();
+        networkExecutor.execute(() -> {
+            try {
+                JSONObject response = ownerApiRequest("/api/tasks", "GET", null);
+                JSONArray tasks = response.optJSONArray("tasks");
+                int count = tasks == null ? 0 : tasks.length();
+                String[] labels = new String[count];
+                String[] ids = new String[count];
+                String[] statuses = new String[count];
+                String[] results = new String[count];
+                for (int i = 0; i < count; i++) {
+                    JSONObject task = tasks.optJSONObject(i);
+                    if (task == null) task = new JSONObject();
+                    ids[i] = task.optString("task_id", "");
+                    statuses[i] = task.optString("status", "unknown");
+                    results[i] = task.optString("result_text", "");
+                    labels[i] = task.optString("title", "बिना शीर्षक") + " — " + statuses[i];
+                }
+                String message = count == 0 ? "अभी क्लाउड में कोई टास्क नहीं है।" :
+                        "क्लाउड टास्क सूची\\nकिसी queued टास्क को चुनने पर Gemini उसे चलाएगा।";
+                mainHandler.post(() -> {
+                    AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("▣ क्लाउड कार्य केंद्र")
+                            .setMessage(message)
+                            .setPositiveButton("नया कार्य", (d, w) -> promptForEntry("नए कार्य का शीर्षक", "काम लिखें…", title -> {
+                                networkExecutor.execute(() -> {
+                                    try {
+                                        JSONObject body = new JSONObject().put("title", title).put("details", "");
+                                        ownerApiRequest("/api/tasks", "POST", body);
+                                        mainHandler.post(() -> {
+                                            Toast.makeText(this, "टास्क क्लाउड कतार में सेव हुआ।", Toast.LENGTH_LONG).show();
+                                            showWorkCenter();
+                                        });
+                                    } catch (Exception error) {
+                                        mainHandler.post(() -> Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show());
+                                    }
+                                });
+                            }))
+                            .setNeutralButton("Cloud Workspace", (d, w) -> openWeb("https://surajstarff-svg.github.io/Arohi/account.html"))
+                            .setNegativeButton("बंद करें", null);
+                    if (count > 0) {
+                        dialog.setItems(labels, (d, which) -> {
+                            if ("queued".equals(statuses[which])) {
+                                networkExecutor.execute(() -> {
+                                    try {
+                                        JSONObject body = new JSONObject().put("taskId", ids[which]);
+                                        JSONObject result = ownerApiRequest("/api/tasks/run", "POST", body);
+                                        String output = result.optJSONObject("task") == null ? "टास्क पूरा हुआ।" :
+                                                result.optJSONObject("task").optString("result", "टास्क पूरा हुआ।");
+                                        mainHandler.post(() -> new AlertDialog.Builder(this).setTitle("कर्मचारी का परिणाम")
+                                                .setMessage(output).setPositiveButton("ठीक है", (x, y) -> showWorkCenter()).show());
+                                    } catch (Exception error) {
+                                        mainHandler.post(() -> new AlertDialog.Builder(this).setTitle("टास्क पूरा नहीं हुआ")
+                                                .setMessage(error.getMessage()).setPositiveButton("फिर जाँचें", (x, y) -> showWorkCenter()).show());
+                                    }
+                                });
+                            } else {
+                                String output = results[which].isEmpty() ? "स्थिति: " + statuses[which] : results[which];
+                                new AlertDialog.Builder(this).setTitle(labels[which]).setMessage(output)
+                                        .setPositiveButton("ठीक है", (x, y) -> showWorkCenter()).show();
+                            }
+                        });
+                    }
+                    dialog.show();
+                });
+            } catch (Exception error) {
+                mainHandler.post(() -> new AlertDialog.Builder(this).setTitle("क्लाउड कार्य केंद्र उपलब्ध नहीं")
+                        .setMessage(error.getMessage() + "\\n\\nइंटरनेट और इसी अकाउंट का Android Token जाँचें।")
+                        .setPositiveButton("फिर कोशिश करें", (d, w) -> showWorkCenter())
+                        .setNegativeButton("Cloud Workspace", (d, w) -> openWeb("https://surajstarff-svg.github.io/Arohi/account.html"))
+                        .show());
+            }
+        });
     }
 
     private void showEmployeeTestCenter() {
