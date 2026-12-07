@@ -333,7 +333,10 @@ export default {
         if (!grant || !delegationGrant || !geminiApiKey) return json({ ok: false, error: "CEO की स्थायी AI और employee delegation अनुमतियाँ या AI सेवा उपलब्ध नहीं हैं।" }, 403, headers);
         const run = await env.DB.prepare("SELECT batch_id, goal, status, review_text FROM arohi_manager_runs WHERE batch_id = ? AND owner_id = ? LIMIT 1").bind(batchId, ownerId).first();
         if (!run) return json({ ok: false, error: "यह manager batch इस अकाउंट में नहीं मिला।" }, 404, headers);
-        if (run.status === "completed") return json({ ok: true, batch_id: batchId, status: "completed", review: run.review_text || "", cached: true }, 200, headers);
+        if (run.status === "completed") {
+          const completed = await env.DB.prepare("SELECT task_id, title, result_text FROM arohi_tasks WHERE manager_batch_id = ? AND owner_id = ? ORDER BY created_at ASC").bind(batchId, ownerId).all();
+          return json({ ok: true, batch_id: batchId, status: "completed", tasks: (completed.results || []).map(x => ({ task_id: x.task_id, title: x.title, result: x.result_text || "" })), review: run.review_text || "", cached: true }, 200, headers);
+        }
         if (run.status !== "pending") return json({ ok: false, error: "यह manager batch पहले ही शुरू हुआ या विफल हुआ है। नया प्लान बनाएँ।" }, 409, headers);
         const claimedRun = await env.DB.prepare("UPDATE arohi_manager_runs SET status = 'in_progress', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE batch_id = ? AND owner_id = ? AND status = 'pending' RETURNING batch_id").bind(batchId, ownerId).first();
         if (!claimedRun) return json({ ok: false, error: "Manager batch पहले ही शुरू हो चुका है।" }, 409, headers);
