@@ -10,6 +10,11 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.provider.Settings;
+import android.content.ComponentName;
+import android.text.TextUtils;
+import java.util.HashSet;
+import java.util.Set;
 import android.os.Bundle;
 import android.os.Build;
 import android.speech.RecognitionListener;
@@ -136,7 +141,7 @@ private Runnable timerRunnable;
     }
 
     private void showSettingsDialog() {
-        String[] items = new String[]{"👑 Owner Security Control", "वॉइस और वेक-वर्ड", "मैनेजर और कर्मचारी", "कंपनी और विभाग", "Employee Test Center", "मेमोरी और ज्ञान", "थीम बदलें", "Owner / Android डिवाइस जोड़ें", "मेरा प्रोफाइल / Personal Setup"};
+        String[] items = new String[]{"👑 Owner Security Control", "वॉइस और वेक-वर्ड", "मैनेजर और कर्मचारी", "कंपनी और विभाग", "Employee Test Center", "मेमोरी और ज्ञान", "थीम बदलें", "Owner / Android डिवाइस जोड़ें", "मेरा प्रोफाइल / Personal Setup", "ऐप परमिशन और Accessibility"};
         new AlertDialog.Builder(this).setTitle("⚙ Arohi Settings").setItems(items, (dialog, which) -> {
             if (which == 0) {
                 showOwnerSecurityControl();
@@ -156,6 +161,41 @@ private Runnable timerRunnable;
                 else if (which == 5) showMemoryPanel();
             }
         }).setNegativeButton("बंद करें", null).show();
+    }
+
+    private void showAppControlSetup() {
+        final String[] labels = new String[]{"YouTube", "Instagram", "WhatsApp"};
+        final String[] packages = new String[]{"com.google.android.youtube", "com.instagram.android", "com.whatsapp"};
+        Set<String> saved = prefs.getStringSet("app_control_selected_packages", new HashSet<>());
+        final Set<String> selected = new HashSet<>(saved == null ? new HashSet<>() : saved);
+        boolean[] checked = new boolean[packages.length];
+        for (int i = 0; i < packages.length; i++) checked[i] = selected.contains(packages[i]);
+
+        ComponentName component = new ComponentName(this, ArohiAppAccessService.class);
+        String enabledServices = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        boolean enabled = enabledServices != null && enabledServices.contains(component.flattenToString());
+        String status = enabled ? "Accessibility अनुमति सक्रिय है।" : "Accessibility अनुमति अभी बंद है।";
+        new AlertDialog.Builder(this)
+                .setTitle("ऐप परमिशन और सुरक्षित इंटीग्रेशन")
+                .setMessage(status + "\\n\\nकेवल चुने हुए ऐप्स के window-change metadata को देखा जाएगा। स्क्रीन टेक्स्ट नहीं पढ़ा जाएगा और अभी कोई बटन/फॉलो/पोस्ट/मैसेज/खरीद कार्रवाई नहीं की जाएगी।")
+                .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> {
+                    if (isChecked) selected.add(packages[which]);
+                    else selected.remove(packages[which]);
+                })
+                .setPositiveButton("चुने हुए ऐप सेव करें", (dialog, which) -> {
+                    prefs.edit().putStringSet("app_control_selected_packages", new HashSet<>(selected)).apply();
+                    Toast.makeText(this, "चुने हुए ऐप सेव हो गए।", Toast.LENGTH_LONG).show();
+                    showAppControlSetup();
+                })
+                .setNeutralButton(enabled ? "Accessibility सेटिंग्स" : "अनुमति चालू करने की सेटिंग", (dialog, which) -> {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                    } catch (Exception e) {
+                        Toast.makeText(this, "Android Accessibility Settings नहीं खुल सकीं।", Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton("बंद करें", null)
+                .show();
     }
 
     private void showOwnerSecurityControl() {
