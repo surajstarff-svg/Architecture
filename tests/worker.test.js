@@ -255,6 +255,7 @@ test("signed-in tenant can execute its queued Gemini task and save the result", 
         async first() {
           if (sql.includes("FROM arohi_devices")) return args[0] === tokenHash ? { id: "device-one", owner_id: "tenant-one" } : null;
           if (sql.includes("UPDATE arohi_tasks SET status = 'in_progress'")) return args[0] === "task-one" && args[1] === "tenant-one" ? { task_id: "task-one", employee_id: null, title: "सारांश बनाओ", details: "इस विषय का छोटा सारांश बनाओ" } : null;
+          if (sql.includes("FROM arohi_permission_grants")) return { grant_id: "grant-ai-text", limits_json: "{}" };
           if (sql.includes("SELECT status FROM arohi_tasks")) return null;
           return null;
         },
@@ -301,6 +302,7 @@ test("Gemini task execution cannot claim a task from another tenant", async () =
         bind(...values) { args = values; return this; },
         async first() {
           if (sql.includes("FROM arohi_devices")) return args[0] === tokenHash ? { id: "device-two", owner_id: "tenant-two" } : null;
+          if (sql.includes("FROM arohi_permission_grants")) return { grant_id: "grant-ai-text" };
           return null;
         },
         async all() { return { results: [{ feature_key: "employee_beta", enabled: 1 }] }; }
@@ -435,4 +437,102 @@ test("only the primary CEO identity can activate or clear Emergency Stop", async
   assert.equal((await response.json()).emergencyStop, true);
   assert.ok(writes.some(x => x.sql.includes("emergency_stop") && x.args[0] === 1));
   assert.ok(writes.some(x => x.args[1] === "company.emergency_stop.activated"));
+});
+
+
+test("GEMINI_KEY legacy server binding is accepted without exposing its value", async () => {
+  const response = await worker.fetch(new Request("https://example.test/health"), {
+    GEMINI_KEY: "server-only-alias-test"
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).aiConfigured, true);
+});
+
+test("global Emergency Stop also blocks new chat requests", async () => {
+  const db = {
+    prepare(sql) {
+      return {
+        bind() { return this; },
+        async first() {
+          if (sql.includes("feature_key = 'emergency_stop'")) return { enabled: 1 };
+          return null;
+        }
+      };
+    }
+  };
+  let providerCalled = false;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { providerCalled = true; throw new Error("Provider must remain unused"); };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "नमस्ते" })
+    }), { DB: db, GEMINI_API_KEY: "server-only" });
+    assert.equal(response.status, 423);
+    assert.match((await response.json()).error, /Emergency Stop/);
+    assert.equal(providerCalled, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("CEO can activate permanent scoped permissions once and revoke them", async () => {
+  const { createHash } = await import("node:crypto");
+  const token = "ceo-permission-center-token";
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const grants = [];
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      let args = [];
+      return {
+        bind(...values) { args = values; return this; },
+        async first() {
+          if (sql.includes("FROM arohi_devices")) return args[0] === tokenHash ? { id: "owner-device", owner_id: "primary-owner" } : null;
+          if (sql.includes("UPDATE arohi_permission_grants")) {
+            const index = grants.findIndex(x => x.grant_id === args[0] && !x.revoked_at);
+            if (index < 0) return null;
+            grants[index].revoked_at = "now";
+            return { grant_id: args[0] };
+          }
+          return null;
+        },
+        async all() {
+          if (sql.includes("FROM arohi_permission_grants")) return { results: grants.map(x => ({...x})) };
+          if (sql.includes("SELECT permission_key FROM arohi_permission_grants")) return { results: grants.filter(x => !x.revoked_at).map(x => ({permission_key:x.permission_key})) };
+          return { results: [] };
+        },
+        async run() {
+          writes.push({sql,args});
+          if (sql.includes("INSERT INTO arohi_permission_grants")) grants.push({grant_id:args[0],permission_key:args[1],scope:args[2],limits_json:args[3],revoked_at:null,expires_at:null});
+          return { success: true };
+        }
+      };
+    }
+  };
+  const activate = await worker.fetch(new Request("https://example.test/api/admin/permissions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+    body: JSON.stringify({ action: "activate_defaults" })
+  }), { DB: db });
+  assert.equal(activate.status, 200);
+  assert.equal(grants.length, 2);
+  assert.ok(grants.every(x => x.expires_at === null));
+  assert.ok(grants.every(x => JSON.parse(x.limits_json).external_actions === false));
+
+  const list = await worker.fetch(new Request("https://example.test/api/admin/permissions", {
+    headers: { Authorization: "Bearer " + token }
+  }), { DB: db });
+  const listed = await list.json();
+  assert.equal(list.status, 200);
+  assert.equal(listed.permanentAuthorizationReady, true);
+
+  const revoke = await worker.fetch(new Request("https://example.test/api/admin/permissions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+    body: JSON.stringify({ action: "revoke", grantId: grants[0].grant_id })
+  }), { DB: db });
+  assert.equal(revoke.status, 200);
+  assert.ok(grants[0].revoked_at);
 });
