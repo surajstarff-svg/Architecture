@@ -181,3 +181,62 @@ test("cloud memory reads are scoped to the authenticated tenant ID", async () =>
   }
   assert.deepEqual(memoryOwners, owners);
 });
+
+
+test("Owner can generate invitation batches larger than the original five-user test batch", async () => {
+  const { createHash } = await import("node:crypto");
+  const token = "primary-owner-test-token";
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const db = {
+    prepare(sql) {
+      let args = [];
+      return {
+        bind(...values) { args = values; return this; },
+        async first() {
+          if (sql.includes("FROM arohi_devices")) return args[0] === tokenHash ? { id: "owner-device", owner_id: "primary-owner" } : null;
+          return null;
+        },
+        async run() { return { success: true }; }
+      };
+    }
+  };
+  const response = await worker.fetch(new Request("https://example.test/api/admin/invites", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+    body: JSON.stringify({ count: 9 })
+  }), { DB: db });
+  const result = await response.json();
+  assert.equal(response.status, 201);
+  assert.equal(result.invites.length, 9);
+});
+
+test("employee, task and app approval APIs require a signed-in tenant", async () => {
+  const db = { prepare() { return { bind() { return this; }, first: async () => null }; } };
+  for (const path of ["/api/employees", "/api/tasks", "/api/action-approvals"]) {
+    const response = await worker.fetch(new Request("https://example.test" + path), { DB: db });
+    assert.equal(response.status, 401, path + " must reject anonymous requests");
+  }
+});
+
+test("employee and task records are disabled until Owner enables the employee beta", async () => {
+  const { createHash } = await import("node:crypto");
+  const token = "tester-token";
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const db = {
+    prepare(sql) {
+      let args = [];
+      return {
+        bind(...values) { args = values; return this; },
+        async first() {
+          if (sql.includes("FROM arohi_devices")) return args[0] === tokenHash ? { id: "tester-device", owner_id: "tenant_test" } : null;
+          return null;
+        },
+        async all() { return { results: [] }; }
+      };
+    }
+  };
+  const response = await worker.fetch(new Request("https://example.test/api/employees", {
+    headers: { Authorization: "Bearer " + token }
+  }), { DB: db });
+  assert.equal(response.status, 403);
+});
