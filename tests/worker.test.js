@@ -711,3 +711,34 @@ test("Arohi Manager runs assigned employee subtasks and returns a reviewed resul
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("CEO can review existing approvals while external app control stays disabled", async () => {
+  const { createHash } = await import("node:crypto");
+  const token = "ceo-review-while-app-control-off";
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const db = {
+    prepare(sql) {
+      let args=[];
+      return {
+        bind(...values){args=values;return this;},
+        async first(){
+          if(sql.includes("FROM arohi_devices")) return args[0]===tokenHash?{id:"owner-device",owner_id:"primary-owner"}:null;
+          return null;
+        },
+        async all(){
+          if(sql.includes("FROM arohi_feature_flags")) return {results:[]};
+          if(sql.includes("FROM arohi_action_approvals ORDER BY")) return {results:[]};
+          return {results:[]};
+        }
+      };
+    }
+  };
+  const response=await worker.fetch(new Request("https://example.test/api/action-approvals",{
+    headers:{Authorization:"Bearer "+token}
+  }),{DB:db});
+  const result=await response.json();
+  assert.equal(response.status,200);
+  assert.equal(result.ownerReview,true);
+  assert.deepEqual(result.approvals,[]);
+});
