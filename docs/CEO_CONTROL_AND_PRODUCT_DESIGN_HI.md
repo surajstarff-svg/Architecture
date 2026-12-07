@@ -126,7 +126,7 @@ API के हर executor में सर्वर-साइड जाँच �
 - बाहरी ऐप कार्रवाई के लिए सुरक्षित, सीमित executor और exact action parameters/hash/expiry से जुड़ी one-time approval consumption। अभी approval केवल रिकॉर्ड होता है; कोई बाहरी कार्रवाई नहीं चलती।
 - असफल Arohi Manager batch को उसी batch ID से सुरक्षित रूप से reset करके फिर चलाने और manager review दोबारा कराने का विकल्प; Worker tests, वेबसाइट UI और Worker deployment में जोड़ा/सत्यापित।
 - Android में native Arohi Manager plan/run/review flow उपलब्ध है; वेबसाइट Cloud Workspace विस्तृत प्रबंधन और CEO controls के लिए उपलब्ध रहता है।
-- नवीनतम Android build और वेबसाइट deployment की अंतिम workflow पुष्टि: Android build और वेबसाइट JavaScript/Pages deployment के उपलब्ध नवीनतम runs सफल हैं। APK अभी डाउनलोड नहीं करना है।
+- नवीनतम सत्यापन: Architecture Checks `47847310356`, Android APK build `47847310381`, Worker deployment `47846345681`, वेबसाइट JavaScript check `47846416478` और Pages deployment `47846414340` सफल हैं। APK artifact GitHub Actions में बना है, लेकिन उसे अभी डाउनलोड नहीं किया गया।
 
 स्थायी अनुमति का दायरा सीमित है: प्रति अकाउंट प्रतिदिन अधिकतम 50 टास्क और कुल शीर्षक+विवरण 4,160 अक्षर। AI Employee Workspace आमंत्रित खातों के लिए सक्षम है। बाहरी पोस्ट, संदेश, खरीदारी, डिलीट, सेटिंग बदलाव या दूसरे यूज़र के निजी डेटा को स्थायी अनुमति में शामिल नहीं किया गया है।
 
