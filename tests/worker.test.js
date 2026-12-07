@@ -915,3 +915,65 @@ test("CEO Emergency Stop blocks manager retry before any batch reset", async () 
   assert.match((await response.json()).error, /Emergency Stop/);
   assert.equal(resetAttempted, false);
 });
+
+
+test("integration catalog is authenticated and reports all external providers disconnected", async () => {
+  const { createHash } = await import("node:crypto");
+  const token = "integration-status-owner-token";
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const db = {
+    prepare(sql) {
+      let args = [];
+      return {
+        bind(...values) { args = values; return this; },
+        async first() {
+          if (sql.includes("FROM arohi_devices")) return args[0] === tokenHash ? { id: "owner-device", owner_id: "primary-owner" } : null;
+          return null;
+        },
+        async all() { return { results: [] }; }
+      };
+    }
+  };
+  const anonymous = await worker.fetch(new Request("https://example.test/api/integrations"), { DB: db });
+  assert.equal(anonymous.status, 401);
+  const response = await worker.fetch(new Request("https://example.test/api/integrations", {
+    headers: { Authorization: "Bearer " + token }
+  }), { DB: db });
+  const result = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(result.externalExecutorAvailable, false);
+  assert.equal(result.appControlEnabled, false);
+  assert.equal(result.integrations.length, 5);
+  assert.ok(result.integrations.every(item => item.connected === false && item.liveActions === false));
+  assert.equal(result.localAndroidBridge.readsScreenText, false);
+  assert.equal(result.localAndroidBridge.performsClicks, false);
+});
+
+test("external action executor always fails closed even with an authenticated owner", async () => {
+  const { createHash } = await import("node:crypto");
+  const token = "external-executor-disabled-owner-token";
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const db = {
+    prepare(sql) {
+      let args = [];
+      return {
+        bind(...values) { args = values; return this; },
+        async first() {
+          if (sql.includes("FROM arohi_devices")) return args[0] === tokenHash ? { id: "owner-device", owner_id: "primary-owner" } : null;
+          return null;
+        },
+        async all() { return { results: [] }; }
+      };
+    }
+  };
+  const response = await worker.fetch(new Request("https://example.test/api/action-execute", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+    body: JSON.stringify({ actionType: "post", provider: "instagram", payload: { text: "test" } })
+  }), { DB: db });
+  const result = await response.json();
+  assert.equal(response.status, 403);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /disabled|No verified official provider adapter/i);
+  assert.equal(JSON.stringify(result).includes("test"), false);
+});
