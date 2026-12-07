@@ -380,16 +380,18 @@ export default {
         }));
         if (planned.some(item => !item.title || item.title.length + item.details.length > 1160)) return json({ ok: false, error: "Arohi plan contained an invalid subtask. No task was queued." }, 502, headers);
         if (Number(dailyCount?.total || 0) + planned.length > dailyLimit) return json({ ok: false, error: "आज की CEO-approved task limit में इतने नए subtask जोड़ने की जगह नहीं है।" }, 429, headers);
+        const batchId = "mgr_" + randomToken(12);
+        await env.DB.prepare("INSERT INTO arohi_manager_runs (batch_id, owner_id, goal) VALUES (?, ?, ?)").bind(batchId, ownerId, goal).run();
         const created = [];
         for (const item of planned) {
           const department = availableDepartments.find(x => x.toLowerCase() === item.department.toLowerCase()) || "general";
           const employee = employeeList.find(x => String(x.department || "general").toLowerCase() === department.toLowerCase());
           const taskId = "task_" + randomToken(12);
-          await env.DB.prepare("INSERT INTO arohi_tasks (task_id, owner_id, employee_id, title, details) VALUES (?, ?, ?, ?, ?)").bind(taskId, ownerId, employee?.employee_id || null, item.title, item.details).run();
+          await env.DB.prepare("INSERT INTO arohi_tasks (task_id, owner_id, employee_id, title, details, manager_batch_id) VALUES (?, ?, ?, ?, ?, ?)").bind(taskId, ownerId, employee?.employee_id || null, item.title, item.details, batchId).run();
           created.push({ task_id: taskId, employee_id: employee?.employee_id || null, employee_name: employee?.display_name || "Arohi General Employee", department, title: item.title, details: item.details, status: "queued" });
         }
         await env.DB.prepare("INSERT INTO arohi_audit_log (audit_id, owner_id, actor_id, event_type, detail) VALUES (?, ?, ?, 'manager.plan_created', ?)").bind(randomToken(12), ownerId, ownerId, "Arohi created " + created.length + " subtasks for: " + goal.slice(0, 120)).run();
-        return json({ ok: true, goal, tasks: created, execution: "manager_delegated_subtasks_queued_not_executed", message: "आरोही ने काम बाँट दिया है। कर्मचारी टास्क कतार में हैं; उन्हें चलाने और परिणाम जाँचने के लिए अलग execution आवश्यक है।" }, 201, headers);
+        return json({ ok: true, batch_id: batchId, goal, tasks: created, execution: "manager_delegated_subtasks_queued_not_executed", message: "आरोही ने काम बाँट दिया है। अब टीम के टास्क चलाकर अंतिम समीक्षा कराई जा सकती है।" }, 201, headers);
       }
       if (url.pathname === "/api/employees" && request.method === "GET") {
         const rows = await env.DB.prepare("SELECT employee_id, display_name, department, app_package, status, created_at FROM arohi_employees WHERE owner_id = ? ORDER BY created_at DESC LIMIT 200").bind(ownerId).all();
