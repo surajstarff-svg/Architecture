@@ -318,8 +318,8 @@ export default {
       if (policy.employee_beta !== true && ["/api/employees", "/api/tasks", "/api/tasks/run", "/api/manager/plan", "/api/manager/run"].includes(url.pathname)) {
         return json({ ok: false, error: "AI employee workspace is not enabled by the Owner yet." }, 403, headers);
       }
-      if (policy.app_control !== true && url.pathname.startsWith("/api/action-approvals")) {
-        return json({ ok: false, error: "App-control integration is not enabled by the Owner yet." }, 403, headers);
+      if (policy.app_control !== true && url.pathname === "/api/action-approvals" && request.method === "POST") {
+        return json({ ok: false, error: "App-control integration is not enabled by the Owner yet. Existing approval records remain visible to the CEO." }, 403, headers);
       }
       if (url.pathname === "/api/manager/run" && request.method === "POST") {
         const body = await readJson(request, 2000);
