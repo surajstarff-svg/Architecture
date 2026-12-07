@@ -553,6 +553,7 @@ test("CEO cannot approve an expired action request", async () => {
           if (sql.includes("FROM arohi_action_approvals WHERE action_id")) return { owner_id: "tenant-a", expires_at: "2020-01-01T00:00:00.000Z", parameters_hash: "expired-hash" };
           return null;
         },
+        async all() { return { results: [{ feature_key: "app_control", enabled: 1 }] }; },
         async run() { writes.push({sql,args}); return { success: true }; }
       };
     }
