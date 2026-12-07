@@ -181,6 +181,10 @@ public class ArohiVoiceService extends Service implements TextToSpeech.OnInitLis
             connection.setReadTimeout(35000);
             connection.setDoOutput(true);
             connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            String deviceToken = getSharedPreferences("solid_memory", MODE_PRIVATE).getString("device_token", "");
+            if (!deviceToken.isEmpty()) {
+                connection.setRequestProperty("Authorization", "Bearer " + deviceToken);
+            }
             JSONObject payload = new JSONObject();
             payload.put("message", question);
             payload.put("history", history);
