@@ -59,6 +59,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private LinearLayout rootLayout;
     private LinearLayout chatCard;
     private Button themeButton;
+    private TextView voiceStatus;
+    private Button listenButton;
+    private boolean wakeListening = false;
     private static final String AI_API_URL =
         "https://solid-ai-api.surajstarff.workers.dev/api/chat";
 
