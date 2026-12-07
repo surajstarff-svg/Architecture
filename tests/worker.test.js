@@ -128,3 +128,56 @@ test("chat preserves the client contract and keeps the API key server-side", asy
     globalThis.fetch = originalFetch;
   }
 });
+
+test("session and Owner controls reject requests without a device token", async () => {
+  const db = { prepare() { return { bind() { return this; }, first: async () => null }; } };
+  const session = await worker.fetch(new Request("https://example.test/api/session"), { DB: db });
+  assert.equal(session.status, 401);
+  const admin = await worker.fetch(new Request("https://example.test/api/admin/users"), { DB: db });
+  assert.equal(admin.status, 403);
+});
+
+test("new tester registration rejects an invalid or reused invitation", async () => {
+  const db = { prepare() { return { bind() { return this; }, first: async () => null }; } };
+  const response = await worker.fetch(new Request("https://example.test/api/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ displayName: "Tester", inviteCode: "not-valid" })
+  }), { DB: db });
+  assert.equal(response.status, 401);
+  assert.match((await response.json()).error, /invalid|expired|already used/i);
+});
+
+test("cloud memory reads are scoped to the authenticated tenant ID", async () => {
+  const { createHash } = await import("node:crypto");
+  const tokens = ["private-user-one", "private-user-two"];
+  const owners = ["tenant_one", "tenant_two"];
+  const tokenHashes = new Map(tokens.map((token, i) => [
+    createHash("sha256").update(token).digest("hex"),
+    { id: "device_" + i, owner_id: owners[i] }
+  ]));
+  const memoryOwners = [];
+  const db = {
+    prepare(sql) {
+      let args = [];
+      return {
+        bind(...values) { args = values; return this; },
+        async first() {
+          if (sql.includes("FROM arohi_devices")) return tokenHashes.get(args[0]) || null;
+          return null;
+        },
+        async all() {
+          if (sql.includes("FROM arohi_memory")) memoryOwners.push(args[0]);
+          return { results: [] };
+        }
+      };
+    }
+  };
+  for (const token of tokens) {
+    const response = await worker.fetch(new Request("https://example.test/api/memory", {
+      headers: { Authorization: "Bearer " + token }
+    }), { DB: db });
+    assert.equal(response.status, 200);
+  }
+  assert.deepEqual(memoryOwners, owners);
+});
