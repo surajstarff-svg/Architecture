@@ -225,7 +225,7 @@ export default {
       if (url.pathname === "/api/admin/features" && request.method === "POST") {
         const body = await readJson(request, 3000);
         const key = typeof body?.key === "string" ? body.key.trim() : "";
-        const allowed = new Set(["voice", "memory", "team", "tasks", "app_control", "employee_beta"]);
+        const allowed = new Set(["voice", "memory", "team", "tasks"]);
         if (!allowed.has(key) || typeof body?.enabled !== "boolean") return json({ ok: false, error: "Unsupported feature or invalid enabled value." }, 400, headers);
         await env.DB.prepare("INSERT INTO arohi_feature_flags (feature_key, enabled, updated_by) VALUES (?, ?, ?) ON CONFLICT(feature_key) DO UPDATE SET enabled = excluded.enabled, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), updated_by = excluded.updated_by").bind(key, body.enabled ? 1 : 0, admin.owner_id).run();
         return json({ ok: true, key, enabled: body.enabled }, 200, headers);
@@ -382,10 +382,17 @@ export default {
       { role: "user", parts: [{ text: message }] }
     ];
 
-    // Only authenticated paired devices can read or save owner-approved memory.
+    // Each signed-in tenant gets independent feature policy and memory.
     const pairedDevice = await authenticateDevice(request, env);
-    let memoryContext = "";
+    let memoryEnabled = Boolean(pairedDevice && env.DB);
     if (pairedDevice && env.DB) {
+      const policyRows = await env.DB.prepare("SELECT feature_key, enabled FROM arohi_feature_flags").all();
+      const policy = Object.fromEntries((policyRows.results || []).map(row => [row.feature_key, Boolean(row.enabled)]));
+      if (policy.voice === false) return json({ ok: false, error: "Voice/chat is currently disabled by the Owner." }, 403, headers);
+      if (policy.memory === false) memoryEnabled = false;
+    }
+    let memoryContext = "";
+    if (pairedDevice && env.DB && memoryEnabled) {
       const rememberMatch = message.match(/(?:इसे\\s+)?याद\\s+(?:रखना|रखो|रख लेना)|remember\\s+this/i);
       const sensitiveMemory = /(पासवर्ड|password|ओटीपी|\\botp\\b|api\\s*key|access\\s*token|secret|सीवीवी|\\bcvv\\b|बैंक\\s*खाता|कार्ड\\s*नंबर)/i.test(message);
       if (rememberMatch && !sensitiveMemory) {
