@@ -567,3 +567,88 @@ test("CEO cannot approve an expired action request", async () => {
   assert.match((await response.json()).error, /expired/i);
   assert.ok(writes.some(x => x.sql.includes("status = 'expired'")));
 });
+
+
+test("Arohi Manager splits a goal into tenant-scoped employee subtasks", async () => {
+  const { createHash } = await import("node:crypto");
+  const token = "manager-plan-tenant-token";
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      let args = [];
+      return {
+        bind(...values) { args = values; return this; },
+        async first() {
+          if (sql.includes("FROM arohi_devices")) return args[0] === tokenHash ? { id: "tenant-device", owner_id: "tenant-manager" } : null;
+          if (sql.includes("feature_key = 'emergency_stop'")) return { enabled: 0 };
+          if (sql.includes("FROM arohi_permission_grants")) return { limits_json: JSON.stringify({daily_task_limit:50,max_task_chars:4160}) };
+          if (sql.includes("COUNT(*) AS total FROM arohi_tasks")) return { total: 0 };
+          return null;
+        },
+        async all() {
+          if (sql.includes("FROM arohi_feature_flags")) return { results: [{feature_key:"employee_beta",enabled:1}] };
+          if (sql.includes("FROM arohi_employees")) return { results: [{employee_id:"emp-design",display_name:"डिजाइन कर्मचारी",department:"design"}] };
+          return { results: [] };
+        },
+        async run() { writes.push({sql,args}); return {success:true}; }
+      };
+    }
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    candidates: [{ content: { parts: [{ text: JSON.stringify({tasks:[
+      {title:"पहला ड्राफ्ट",details:"मूल जानकारी का ड्राफ्ट बनाओ",department:"design"},
+      {title:"समीक्षा",details:"ड्राफ्ट की स्पष्टता जाँचो",department:"general"}
+    ]}) }] } }]
+  }), {status:200});
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/manager/plan", {
+      method:"POST",
+      headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},
+      body:JSON.stringify({goal:"एक जानकारी पेज तैयार करना"})
+    }), {DB:db,GEMINI_KEY:"server-only-manager-test"});
+    const result = await response.json();
+    assert.equal(response.status,201);
+    assert.equal(result.tasks.length,2);
+    assert.equal(result.tasks[0].employee_id,"emp-design");
+    assert.equal(result.tasks[1].employee_id,null);
+    assert.equal(result.execution,"manager_delegated_subtasks_queued_not_executed");
+    assert.equal(writes.filter(x=>x.sql.includes("INSERT INTO arohi_tasks")).length,2);
+    assert.ok(writes.some(x=>x.sql.includes("manager.plan_created")));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Arohi Manager cannot plan or queue subtasks during CEO Emergency Stop", async () => {
+  const { createHash } = await import("node:crypto");
+  const token = "manager-plan-stop-token";
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  let providerCalled = false;
+  const db = {
+    prepare(sql) {
+      let args=[];
+      return {
+        bind(...values){args=values;return this;},
+        async first(){
+          if(sql.includes("FROM arohi_devices")) return args[0]===tokenHash?{id:"device",owner_id:"tenant"}:null;
+          if(sql.includes("feature_key = 'emergency_stop'")) return {enabled:1};
+          return null;
+        },
+        async all(){return {results:[{feature_key:"employee_beta",enabled:1}]};}
+      };
+    }
+  };
+  const originalFetch=globalThis.fetch;
+  globalThis.fetch=async()=>{providerCalled=true;throw new Error("Gemini should not be called");};
+  try{
+    const response=await worker.fetch(new Request("https://example.test/api/manager/plan",{
+      method:"POST",
+      headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},
+      body:JSON.stringify({goal:"कर्मचारी काम बाँटें"})
+    }),{DB:db,GEMINI_API_KEY:"server-only"});
+    assert.equal(response.status,423);
+    assert.equal(providerCalled,false);
+  }finally{globalThis.fetch=originalFetch;}
+});
