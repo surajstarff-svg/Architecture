@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="arohi_accessibility_description">Arohi AI केवल आपके चुने हुए ऐप्स के foreground बदलावों का सीमित metadata देखती है। यह स्क्रीन का टेक्स्ट नहीं पढ़ती और आपकी मंजूरी के बिना कोई बटन नहीं दबाती या बाहरी कार्रवाई नहीं करती।</string>
+</resources>
