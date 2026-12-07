@@ -199,7 +199,7 @@ $("pair_device").onclick = async ()=>{
  $("pair_device").disabled = true;
  $("pair_status").textContent = "सुरक्षित Pairing जाँची जा रही है...";
  try{
-  const response = await fetch(AROHИ_API + "/api/pair", {
+  const response = await fetch(AROHI_API + "/api/pair", {
    method:"POST",
    headers:{"Content-Type":"application/json"},
    body:JSON.stringify({pairingCode,deviceName:"Arohi Website"})
@@ -904,7 +904,7 @@ function smallTalk(text){
 async function askGemini(question) {
   try {
     const response = await fetch(
-      AROHИ_API + "/api/chat",
+      AROHI_API + "/api/chat",
       {
         method: "POST",
         headers: {
