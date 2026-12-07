@@ -121,22 +121,56 @@ private Runnable timerRunnable;
     }
 
     private void showSettingsDialog() {
-        String[] items = new String[]{"वॉइस और वेक-वर्ड", "मैनेजर और कर्मचारी", "कंपनी और विभाग", "Employee Test Center", "मेमोरी और ज्ञान", "थीम बदलें", "Owner / Android डिवाइस जोड़ें"};
+        String[] items = new String[]{"👑 Owner Security Control", "वॉइस और वेक-वर्ड", "मैनेजर और कर्मचारी", "कंपनी और विभाग", "Employee Test Center", "मेमोरी और ज्ञान", "थीम बदलें", "Owner / Android डिवाइस जोड़ें"};
         new AlertDialog.Builder(this).setTitle("⚙ Arohi Settings").setItems(items, (dialog, which) -> {
-            if (which == 5) {
+            if (which == 0) {
+                showOwnerSecurityControl();
+            } else if (which == 6) {
                 lightTheme = !lightTheme;
                 prefs.edit().putBoolean("light_theme", lightTheme).apply();
                 applyTheme();
-            } else if (which == 6) {
+            } else if (which == 7) {
                 showDevicePairingDialog();
             } else {
-                if (which == 0) showVoiceSettings();
-                else if (which == 1) showTeamManagement();
-                else if (which == 2) showCompanyControl();
-                else if (which == 3) showEmployeeTestCenter();
-                else if (which == 4) showMemoryPanel();
+                if (which == 1) showVoiceSettings();
+                else if (which == 2) showTeamManagement();
+                else if (which == 3) showCompanyControl();
+                else if (which == 4) showEmployeeTestCenter();
+                else if (which == 5) showMemoryPanel();
             }
         }).setNegativeButton("बंद करें", null).show();
+    }
+
+    private void showOwnerSecurityControl() {
+        boolean stopped = prefs.getBoolean("arohi_emergency_stop", false);
+        String state = stopped ? "EMERGENCY STOP सक्रिय है" : "सामान्य स्थिति";
+        String message = "अंतिम अधिकार: Owner / CEO (आप)\\n"
+                + "सुरक्षा स्थिति: " + state + "\\n\\n"
+                + "• सभी भविष्य के AI Employees Owner की तय सीमाओं में रहेंगे।\\n"
+                + "• संवेदनशील बाहरी कार्रवाई के लिए हर बार आपकी स्पष्ट मंजूरी जरूरी होगी।\\n"
+                + "• कोई कर्मचारी अपनी अनुमति खुद नहीं बढ़ा सकेगा।\\n"
+                + "• Emergency Stop Arohi की वॉइस सेवा रोकता है।\\n\\n"
+                + "ऐप-कंट्रोल कर्मचारी अभी लागू नहीं हैं; यह स्क्रीन उनकी सुरक्षा नीति का आधार है।";
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                .setTitle("👑 Owner Security Control")
+                .setMessage(message)
+                .setNegativeButton("बंद करें", null);
+        if (stopped) {
+            dialog.setPositiveButton("Arohi फिर चालू करें", (d, w) -> {
+                prefs.edit().putBoolean("arohi_emergency_stop", false).apply();
+                requestNotificationPermissionThenStart();
+                Toast.makeText(this, "Owner नियंत्रण से Arohi फिर चालू की गई।", Toast.LENGTH_LONG).show();
+            });
+        } else {
+            dialog.setPositiveButton("⛔ सभी गतिविधियाँ रोकें", (d, w) -> {
+                prefs.edit().putBoolean("arohi_emergency_stop", true).apply();
+                stopService(new Intent(this, ArohiVoiceService.class));
+                wakeListening = false;
+                setVoiceStatus("Owner ने Emergency Stop सक्रिय किया है।");
+                Toast.makeText(this, "Emergency Stop सक्रिय — Arohi की वॉइस सेवा रोक दी गई।", Toast.LENGTH_LONG).show();
+            });
+        }
+        dialog.show();
     }
 
     private void showVoiceSettings() {
@@ -984,6 +1018,11 @@ private String sendToAI(String question) throws Exception {
     }
 
     private void startArohiVoiceService() {
+        if (prefs.getBoolean("arohi_emergency_stop", false)) {
+            wakeListening = false;
+            setVoiceStatus("Owner ने Emergency Stop सक्रिय किया है।");
+            return;
+        }
         wakeListening = true;
         setVoiceStatus("आरोही सुन रही है — बस नाम लेकर बोलें।");
         Intent service = new Intent(this, ArohiVoiceService.class);
