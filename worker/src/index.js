@@ -198,7 +198,7 @@ export default {
       }
       if (url.pathname === "/api/admin/invites" && request.method === "POST") {
         const body = await readJson(request, 2000);
-        const count = Math.max(1, Math.min(5, Number.isInteger(body?.count) ? body.count : 1));
+        const count = Math.max(1, Math.min(1000, Number.isInteger(body?.count) ? body.count : 1));
         const invites = [];
         for (let i = 0; i < count; i++) {
           const code = randomToken(8);
@@ -206,7 +206,7 @@ export default {
           await env.DB.prepare("INSERT INTO arohi_invites (code_hash, created_by, expires_at) VALUES (?, ?, ?)").bind(await sha256Hex(code), admin.owner_id, expiresAt).run();
           invites.push({ code, expiresAt });
         }
-        return json({ ok: true, invites, note: "Each invitation can be used once. Share each code privately with one tester." }, 201, headers);
+        return json({ ok: true, invites, note: "No account cap. Generate more invitation batches whenever needed; each code is single-use." }, 201, headers);
       }
       if (url.pathname === "/api/admin/users" && request.method === "GET") {
         const rows = await env.DB.prepare("SELECT u.user_id, u.display_name, u.role, u.status, u.created_at, COUNT(d.id) AS device_count FROM arohi_users u LEFT JOIN arohi_devices d ON d.owner_id = u.user_id AND d.revoked_at IS NULL WHERE u.role = 'user' GROUP BY u.user_id ORDER BY u.created_at DESC LIMIT 100").all();
@@ -225,7 +225,7 @@ export default {
       if (url.pathname === "/api/admin/features" && request.method === "POST") {
         const body = await readJson(request, 3000);
         const key = typeof body?.key === "string" ? body.key.trim() : "";
-        const allowed = new Set(["voice", "memory"]);
+        const allowed = new Set(["voice", "memory", "employee_beta", "app_control"]);
         if (!allowed.has(key) || typeof body?.enabled !== "boolean") return json({ ok: false, error: "Unsupported feature or invalid enabled value." }, 400, headers);
         await env.DB.prepare("INSERT INTO arohi_feature_flags (feature_key, enabled, updated_by) VALUES (?, ?, ?) ON CONFLICT(feature_key) DO UPDATE SET enabled = excluded.enabled, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), updated_by = excluded.updated_by").bind(key, body.enabled ? 1 : 0, admin.owner_id).run();
         return json({ ok: true, key, enabled: body.enabled }, 200, headers);
@@ -245,6 +245,94 @@ export default {
       const features = { voice: true, memory: true, team: true, tasks: true, app_control: false, employee_beta: false };
       for (const row of (rows.results || [])) features[row.feature_key] = Boolean(row.enabled);
       return json({ ok: true, user: { id: device.owner_id, name: profile.display_name, role: profile.role }, isAdmin: isOwner, features }, 200, headers);
+    }
+
+
+    // Tenant-scoped employee profiles, work queue, approval records and audit trail.
+    if (["/api/employees", "/api/tasks", "/api/action-approvals", "/api/action-approvals/decision", "/api/audit"].includes(url.pathname)) {
+      if (!env.DB) return json({ ok: false, error: "Workspace database is unavailable." }, 503, headers);
+      const actor = await authenticateDevice(request, env);
+      if (!actor) return json({ ok: false, error: "Sign-in required." }, 401, headers);
+      const ownerId = actor.owner_id;
+      const flags = await env.DB.prepare("SELECT feature_key, enabled FROM arohi_feature_flags").all();
+      const policy = Object.fromEntries((flags.results || []).map(x => [x.feature_key, Boolean(x.enabled)]));
+      if (policy.employee_beta !== true && ["/api/employees", "/api/tasks"].includes(url.pathname)) {
+        return json({ ok: false, error: "AI employee workspace is not enabled by the Owner yet." }, 403, headers);
+      }
+      if (policy.app_control !== true && url.pathname.startsWith("/api/action-approvals")) {
+        return json({ ok: false, error: "App-control integration is not enabled by the Owner yet." }, 403, headers);
+      }
+      if (url.pathname === "/api/employees" && request.method === "GET") {
+        const rows = await env.DB.prepare("SELECT employee_id, display_name, department, app_package, status, created_at FROM arohi_employees WHERE owner_id = ? ORDER BY created_at DESC LIMIT 200").bind(ownerId).all();
+        return json({ ok: true, employees: rows.results || [] }, 200, headers);
+      }
+      if (url.pathname === "/api/employees" && request.method === "POST") {
+        const body = await readJson(request, 3000);
+        const name = typeof body?.name === "string" ? body.name.trim().slice(0, 80) : "";
+        const department = typeof body?.department === "string" ? body.department.trim().slice(0, 60) : "general";
+        const appPackage = typeof body?.appPackage === "string" ? body.appPackage.trim().slice(0, 180) : "";
+        if (!name || (appPackage && !/^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+$/.test(appPackage))) return json({ ok: false, error: "Valid employee name and optional Android package are required." }, 400, headers);
+        const employeeId = "emp_" + randomToken(12);
+        await env.DB.prepare("INSERT INTO arohi_employees (employee_id, owner_id, display_name, department, app_package) VALUES (?, ?, ?, ?, ?)").bind(employeeId, ownerId, name, department || "general", appPackage || null).run();
+        await env.DB.prepare("INSERT INTO arohi_audit_log (audit_id, owner_id, actor_id, event_type, detail) VALUES (?, ?, ?, 'employee.created', ?)").bind(randomToken(12), ownerId, ownerId, name).run();
+        return json({ ok: true, employee: { employee_id: employeeId, name, department, app_package: appPackage || null, status: "active" }, execution: "profile_created_only" }, 201, headers);
+      }
+      if (url.pathname === "/api/tasks" && request.method === "GET") {
+        const rows = await env.DB.prepare("SELECT task_id, employee_id, title, details, status, created_at, updated_at FROM arohi_tasks WHERE owner_id = ? ORDER BY created_at DESC LIMIT 200").bind(ownerId).all();
+        return json({ ok: true, tasks: rows.results || [] }, 200, headers);
+      }
+      if (url.pathname === "/api/tasks" && request.method === "POST") {
+        const body = await readJson(request, 5000);
+        const title = typeof body?.title === "string" ? body.title.trim().slice(0, 160) : "";
+        const details = typeof body?.details === "string" ? body.details.trim().slice(0, 4000) : "";
+        const employeeId = typeof body?.employeeId === "string" ? body.employeeId : null;
+        if (!title) return json({ ok: false, error: "Task title is required." }, 400, headers);
+        if (employeeId) {
+          const employee = await env.DB.prepare("SELECT employee_id FROM arohi_employees WHERE employee_id = ? AND owner_id = ? AND status = 'active'").bind(employeeId, ownerId).first();
+          if (!employee) return json({ ok: false, error: "Employee does not belong to this account or is paused." }, 403, headers);
+        }
+        const taskId = "task_" + randomToken(12);
+        await env.DB.prepare("INSERT INTO arohi_tasks (task_id, owner_id, employee_id, title, details) VALUES (?, ?, ?, ?, ?)").bind(taskId, ownerId, employeeId, title, details).run();
+        await env.DB.prepare("INSERT INTO arohi_audit_log (audit_id, owner_id, actor_id, event_type, detail) VALUES (?, ?, ?, 'task.queued', ?)").bind(randomToken(12), ownerId, ownerId, title).run();
+        return json({ ok: true, task: { task_id: taskId, employee_id: employeeId, title, details, status: "queued" }, execution: "queued_record_only_no_agent_execution_yet" }, 201, headers);
+      }
+      if (url.pathname === "/api/action-approvals" && request.method === "GET") {
+        const rows = await env.DB.prepare("SELECT action_id, employee_id, task_id, app_package, action_type, action_summary, status, requested_at, decided_at FROM arohi_action_approvals WHERE owner_id = ? ORDER BY requested_at DESC LIMIT 100").bind(ownerId).all();
+        return json({ ok: true, approvals: rows.results || [] }, 200, headers);
+      }
+      if (url.pathname === "/api/action-approvals" && request.method === "POST") {
+        const body = await readJson(request, 4000);
+        const allowedActions = new Set(["open_app", "search", "scroll", "play_pause", "follow", "subscribe", "post", "send_message", "delete", "purchase"]);
+        const actionType = typeof body?.actionType === "string" ? body.actionType : "";
+        const appPackage = typeof body?.appPackage === "string" ? body.appPackage.trim().slice(0, 180) : "";
+        const summary = typeof body?.summary === "string" ? body.summary.trim().slice(0, 500) : "";
+        const employeeId = typeof body?.employeeId === "string" ? body.employeeId : null;
+        const taskId = typeof body?.taskId === "string" ? body.taskId : null;
+        if (!allowedActions.has(actionType) || !appPackage || !summary) return json({ ok: false, error: "Action type, app package and summary are required." }, 400, headers);
+        if (employeeId) {
+          const employee = await env.DB.prepare("SELECT employee_id FROM arohi_employees WHERE employee_id = ? AND owner_id = ?").bind(employeeId, ownerId).first();
+          if (!employee) return json({ ok: false, error: "Employee does not belong to this account." }, 403, headers);
+        }
+        const actionId = "act_" + randomToken(12);
+        await env.DB.prepare("INSERT INTO arohi_action_approvals (action_id, owner_id, employee_id, task_id, app_package, action_type, action_summary) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(actionId, ownerId, employeeId, taskId, appPackage, actionType, summary).run();
+        await env.DB.prepare("INSERT INTO arohi_audit_log (audit_id, owner_id, actor_id, event_type, detail) VALUES (?, ?, ?, 'action.awaiting_approval', ?)").bind(randomToken(12), ownerId, ownerId, actionType + ": " + summary).run();
+        return json({ ok: true, action: { action_id: actionId, status: "pending" }, message: "Approval recorded. No external app action has been executed." }, 201, headers);
+      }
+      if (url.pathname === "/api/action-approvals/decision" && request.method === "POST") {
+        const body = await readJson(request, 2000);
+        const actionId = typeof body?.actionId === "string" ? body.actionId : "";
+        const decision = body?.decision;
+        if (!actionId || !["approved", "rejected"].includes(decision)) return json({ ok: false, error: "Action ID and approved/rejected decision are required." }, 400, headers);
+        const result = await env.DB.prepare("UPDATE arohi_action_approvals SET status = ?, decided_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), decided_by = ? WHERE action_id = ? AND owner_id = ? AND status = 'pending' RETURNING action_id").bind(decision, ownerId, actionId, ownerId).first();
+        if (!result) return json({ ok: false, error: "Approval not found, already decided, or belongs to another account." }, 404, headers);
+        await env.DB.prepare("INSERT INTO arohi_audit_log (audit_id, owner_id, actor_id, event_type, detail) VALUES (?, ?, ?, ?, ?)").bind(randomToken(12), ownerId, ownerId, "action." + decision, actionId).run();
+        return json({ ok: true, actionId, status: decision, execution: "approval_record_only_no_external_action_executed" }, 200, headers);
+      }
+      if (url.pathname === "/api/audit" && request.method === "GET") {
+        const rows = await env.DB.prepare("SELECT audit_id, event_type, detail, created_at FROM arohi_audit_log WHERE owner_id = ? ORDER BY created_at DESC LIMIT 100").bind(ownerId).all();
+        return json({ ok: true, events: rows.results || [] }, 200, headers);
+      }
+      return json({ ok: false, error: "Workspace endpoint not found or method not allowed." }, 404, headers);
     }
 
     if (url.pathname === "/api/devices" && ["GET", "POST", "DELETE"].includes(request.method)) {
