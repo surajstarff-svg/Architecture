@@ -209,6 +209,15 @@ export default {
         }
         return json({ ok: true, invites, note: "No account cap. Generate more invitation batches whenever needed; each code is single-use." }, 201, headers);
       }
+      if (url.pathname === "/api/admin/overview" && request.method === "GET") {
+        const [users, employees, tasks, approvals] = await Promise.all([
+          env.DB.prepare("SELECT COUNT(*) AS total FROM arohi_users WHERE role = 'user'").first(),
+          env.DB.prepare("SELECT COUNT(*) AS total FROM arohi_employees").first(),
+          env.DB.prepare("SELECT COUNT(*) AS total FROM arohi_tasks WHERE status IN ('queued','in_progress','waiting_approval')").first(),
+          env.DB.prepare("SELECT COUNT(*) AS total FROM arohi_action_approvals WHERE status = 'pending'").first()
+        ]);
+        return json({ ok: true, stats: { users: users?.total || 0, employees: employees?.total || 0, activeTasks: tasks?.total || 0, pendingApprovals: approvals?.total || 0 } }, 200, headers);
+      }
       if (url.pathname === "/api/admin/users" && request.method === "GET") {
         const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit") || 50)));
         const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
