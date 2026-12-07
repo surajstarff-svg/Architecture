@@ -171,8 +171,11 @@ private Runnable timerRunnable;
             }
             if (chatCard != null) chatCard.setBackground(rounded(Color.rgb(18,27,52), Color.rgb(55,73,125)));
             if (themeButton != null) themeButton.setText("☀️ Light");
+        themeButton.setTextSize(getResources().getConfiguration().screenWidthDp < 360 ? 11 : 12);
         }
     }
+
+    private boolean compactHeightForLayout() { return getResources().getConfiguration().screenHeightDp < 650; }
 
     private void buildScreen() {
         lightTheme = prefs.getBoolean("light_theme", false);
@@ -197,11 +200,12 @@ private Runnable timerRunnable;
             prefs.edit().putBoolean("light_theme", lightTheme).apply();
             applyTheme();
         });
-        header.addView(themeButton, new LinearLayout.LayoutParams(dp(112), dp(42)));
+        header.addView(themeButton, new LinearLayout.LayoutParams(dp(getResources().getConfiguration().screenWidthDp < 360 ? 92 : 112), dp(42)));
         rootLayout.addView(header);
 
         Button pairButton = new Button(this);
         pairButton.setText("🔐 Owner / Android डिवाइस जोड़ें");
+        pairButton.setTextSize(getResources().getConfiguration().screenWidthDp < 360 ? 11 : 13);
         styleButton(pairButton, false);
         LinearLayout.LayoutParams pairParams = new LinearLayout.LayoutParams(-1, dp(42));
         pairParams.setMargins(0, dp(4), 0, dp(4));
@@ -211,12 +215,12 @@ private Runnable timerRunnable;
         TextView subtitle = label("आपकी हिंदी AI मैनेजर  •  OWNER / CEO CONTROL", 11, Color.rgb(160,177,220));
         subtitle.setGravity(Gravity.CENTER);
         subtitle.setPadding(0, 0, 0, dp(4));
-        rootLayout.addView(subtitle, new LinearLayout.LayoutParams(-1, dp(24)));
+        rootLayout.addView(subtitle, new LinearLayout.LayoutParams(-1, dp(compactHeightForLayout() ? 20 : 24)));
 
         voiceStatus = label("बोलने के लिए ‘आरोही’ कहें", 15, Color.rgb(170,190,245));
         voiceStatus.setGravity(Gravity.CENTER);
         voiceStatus.setPadding(0, dp(14), 0, dp(14));
-        rootLayout.addView(voiceStatus, new LinearLayout.LayoutParams(-1, dp(58)));
+        rootLayout.addView(voiceStatus, new LinearLayout.LayoutParams(-1, dp(compactHeightForLayout() ? 42 : 52)));
 
         Button mic = new Button(this);
         mic.setText("🎙  आरोही को सुनना शुरू करें");
@@ -294,24 +298,16 @@ private Runnable timerRunnable;
         note.setGravity(Gravity.CENTER);
         rootLayout.addView(note, new LinearLayout.LayoutParams(-1, dp(16)));
 
-        // Adaptive host: short screens and large font settings can scroll rather
-        // than pushing controls off-screen; tall screens fill the available area.
-        ScrollView screenScroll = new ScrollView(this);
-        screenScroll.setFillViewport(true);
-        screenScroll.setClipToPadding(false);
-        screenScroll.setVerticalScrollBarEnabled(false);
+        // Fixed viewport: keep primary controls in place without page scrolling.
+        int screenWidthDp = getResources().getConfiguration().screenWidthDp;
+        int screenHeightDp = getResources().getConfiguration().screenHeightDp;
+        boolean compactHeight = screenHeightDp < 650;
+        int sidePadding = screenWidthDp < 360 ? 10 : (screenWidthDp < 400 ? 14 : 18);
+        rootLayout.setClipChildren(false);
         rootLayout.setClipToPadding(false);
-        rootLayout.setPadding(
-                dp(getResources().getConfiguration().screenWidthDp < 360 ? 12 : 18),
-                dp(16),
-                dp(getResources().getConfiguration().screenWidthDp < 360 ? 12 : 18),
-                dp(16)
-        );
-        screenScroll.addView(rootLayout, new ScrollView.LayoutParams(
-                ScrollView.LayoutParams.MATCH_PARENT,
-                ScrollView.LayoutParams.WRAP_CONTENT
-        ));
-        setContentView(screenScroll);
+        rootLayout.setPadding(dp(sidePadding), dp(compactHeight ? 8 : 14),
+                dp(sidePadding), dp(compactHeight ? 8 : 14));
+        setContentView(rootLayout);
         getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         applyTheme();
     }
