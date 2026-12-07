@@ -123,12 +123,10 @@ API के हर executor में सर्वर-साइड जाँच �
 - सीमित opt-in Accessibility scaffold; यह अभी स्क्रीन टेक्स्ट नहीं पढ़ता और ऐप में क्लिक/पोस्ट/मैसेज नहीं करता।
 
 **अभी बाकी / अलग से पूरा करना होगा:**
-- वास्तविक बाहरी ऐप कार्रवाई चलाने वाला सुरक्षित executor (अभी approval केवल रिकॉर्ड होता है; कोई बाहरी कार्रवाई नहीं चलती)।
-- सटीक action parameters/hash/expiry से जुड़ी one-time approval consumption और executor enforcement।
-- असली बाहरी ऐप कार्रवाई चलाने वाला सुरक्षित executor और approved action को exact parameters के साथ एक बार consume करने का workflow। अभी CEO मंजूरी केवल रिकॉर्ड होती है; कोई बाहरी कार्रवाई नहीं चलती।
+- बाहरी ऐप कार्रवाई के लिए सुरक्षित, सीमित executor और exact action parameters/hash/expiry से जुड़ी one-time approval consumption। अभी approval केवल रिकॉर्ड होता है; कोई बाहरी कार्रवाई नहीं चलती।
 - कर्मचारी के असफल subtask को उसी batch में सुरक्षित रूप से retry करने और समीक्षा दोबारा चलाने का विकल्प।
 - Android में पूर्ण native employee/task workspace; फिलहाल ऐप Cloud Workspace खोलता है।
-- नवीनतम Android build और वेबसाइट deployment की अंतिम workflow पुष्टि; APK डाउनलोड अभी नहीं करना है।
+- नवीनतम Android build और वेबसाइट deployment की अंतिम workflow पुष्टि: Android build और वेबसाइट JavaScript/Pages deployment के उपलब्ध नवीनतम runs सफल हैं। APK अभी डाउनलोड नहीं करना है।
 
 स्थायी अनुमति का दायरा सीमित है: प्रति अकाउंट प्रतिदिन अधिकतम 50 टास्क और कुल शीर्षक+विवरण 4,160 अक्षर। AI Employee Workspace आमंत्रित खातों के लिए सक्षम है। बाहरी पोस्ट, संदेश, खरीदारी, डिलीट, सेटिंग बदलाव या दूसरे यूज़र के निजी डेटा को स्थायी अनुमति में शामिल नहीं किया गया है।
 
