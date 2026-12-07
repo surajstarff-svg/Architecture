@@ -141,7 +141,7 @@ private Runnable timerRunnable;
     }
 
     private void showSettingsDialog() {
-        String[] items = new String[]{"👑 Owner Security Control", "वॉइस और वेक-वर्ड", "मैनेजर और कर्मचारी", "कंपनी और विभाग", "Employee Test Center", "मेमोरी और ज्ञान", "थीम बदलें", "Owner / Android डिवाइस जोड़ें", "मेरा प्रोफाइल / Personal Setup", "ऐप परमिशन और Accessibility"};
+        String[] items = new String[]{"👑 Owner Security Control", "वॉइस और वेक-वर्ड", "मैनेजर और कर्मचारी", "कंपनी और विभाग", "Employee Test Center", "मेमोरी और ज्ञान", "थीम बदलें", "Owner / Android डिवाइस जोड़ें", "मेरा प्रोफाइल / Personal Setup", "ऐप परमिशन और Accessibility", "Arohi Manager — काम बाँटें"};
         new AlertDialog.Builder(this).setTitle("⚙ Arohi Settings").setItems(items, (dialog, which) -> {
             if (which == 0) {
                 showOwnerSecurityControl();
@@ -153,6 +153,8 @@ private Runnable timerRunnable;
                 showDevicePairingDialog();
             } else if (which == 8) {
                 showPersonalSetup();
+            } else if (which == 10) {
+                showArohiManager();
             } else {
                 if (which == 1) showVoiceSettings();
                 else if (which == 2) showTeamManagement();
@@ -389,6 +391,75 @@ private Runnable timerRunnable;
                         .setPositiveButton("फिर कोशिश करें", (d, w) -> showTeamManagement())
                         .setNegativeButton("Cloud Workspace", (d, w) -> openWeb("https://surajstarff-svg.github.io/Arohi/account.html"))
                         .show());
+            }
+        });
+    }
+
+    private void showArohiManager() {
+        EditText goalInput = new EditText(this);
+        goalInput.setHint("आरोही को बताइए कि टीम से कौन-सा काम करवाना है");
+        goalInput.setMinLines(3);
+        goalInput.setGravity(android.view.Gravity.TOP);
+        new AlertDialog.Builder(this).setTitle("♟ Arohi AI Manager")
+                .setMessage("आरोही काम को 2–4 सुरक्षित टेक्स्ट टास्क में बाँटेगी। कर्मचारी काम करेंगे और आरोही परिणाम की समीक्षा करेगी।")
+                .setView(goalInput)
+                .setPositiveButton("टीम में काम बाँटें", (dialog, which) -> {
+                    String goal = goalInput.getText().toString().trim();
+                    if (goal.isEmpty()) {
+                        Toast.makeText(this, "पहले काम का लक्ष्य लिखें।", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    networkExecutor.execute(() -> {
+                        try {
+                            JSONObject planned = ownerApiRequest("/api/manager/plan", "POST", new JSONObject().put("goal", goal));
+                            String batchId = planned.optString("batch_id", "");
+                            JSONArray tasks = planned.optJSONArray("tasks");
+                            StringBuilder summary = new StringBuilder("आरोही ने यह काम बाँटा है:\n\n");
+                            if (tasks != null) {
+                                for (int i = 0; i < tasks.length(); i++) {
+                                    JSONObject task = tasks.optJSONObject(i);
+                                    if (task == null) continue;
+                                    summary.append("• ").append(task.optString("title", "टास्क"))
+                                            .append(" — ").append(task.optString("employee_name", "General Employee")).append("\n");
+                                }
+                            }
+                            String planSummary = summary.toString();
+                            mainHandler.post(() -> new AlertDialog.Builder(this).setTitle("काम का प्लान तैयार")
+                                    .setMessage(planSummary)
+                                    .setPositiveButton("टीम से काम करवाएँ", (d, w) -> executeManagerBatch(batchId, false))
+                                    .setNeutralButton("Cloud Workspace", (d, w) -> openWeb("https://surajstarff-svg.github.io/Arohi/account.html"))
+                                    .setNegativeButton("अभी नहीं", null).show());
+                        } catch (Exception error) {
+                            mainHandler.post(() -> new AlertDialog.Builder(this).setTitle("Manager प्लान नहीं बन पाया")
+                                    .setMessage(error.getMessage()).setPositiveButton("ठीक है", null).show());
+                        }
+                    });
+                })
+                .setNegativeButton("रद्द करें", null).show();
+    }
+
+    private void executeManagerBatch(String batchId, boolean retry) {
+        if (batchId == null || batchId.isEmpty()) {
+            Toast.makeText(this, "Manager batch ID उपलब्ध नहीं है।", Toast.LENGTH_LONG).show();
+            return;
+        }
+        networkExecutor.execute(() -> {
+            try {
+                if (retry) ownerApiRequest("/api/manager/retry", "POST", new JSONObject().put("batchId", batchId));
+                JSONObject result = ownerApiRequest("/api/manager/run", "POST", new JSONObject().put("batchId", batchId));
+                String review = result.optString("review", "आरोही की समीक्षा उपलब्ध नहीं है।");
+                JSONArray tasks = result.optJSONArray("tasks");
+                StringBuilder report = new StringBuilder("आरोही की अंतिम समीक्षा:\n\n").append(review);
+                if (tasks != null) report.append("\n\nपूरे हुए कर्मचारी टास्क: ").append(tasks.length());
+                String finalReport = report.toString();
+                mainHandler.post(() -> new AlertDialog.Builder(this).setTitle("✓ टीम का काम पूरा")
+                        .setMessage(finalReport).setPositiveButton("ठीक है", null).show());
+            } catch (Exception error) {
+                String message = error.getMessage();
+                mainHandler.post(() -> new AlertDialog.Builder(this).setTitle("टीम का काम पूरा नहीं हुआ")
+                        .setMessage(message + "\n\nयदि बैच असफल हुआ है, तो उसी बैच को दोबारा चलाया जा सकता है।")
+                        .setPositiveButton("इसी बैच को Retry करें", (d, w) -> executeManagerBatch(batchId, true))
+                        .setNegativeButton("बंद करें", null).show());
             }
         });
     }
