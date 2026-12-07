@@ -209,8 +209,11 @@ export default {
         return json({ ok: true, invites, note: "No account cap. Generate more invitation batches whenever needed; each code is single-use." }, 201, headers);
       }
       if (url.pathname === "/api/admin/users" && request.method === "GET") {
-        const rows = await env.DB.prepare("SELECT u.user_id, u.display_name, u.role, u.status, u.created_at, COUNT(d.id) AS device_count FROM arohi_users u LEFT JOIN arohi_devices d ON d.owner_id = u.user_id AND d.revoked_at IS NULL WHERE u.role = 'user' GROUP BY u.user_id ORDER BY u.created_at DESC LIMIT 100").all();
-        return json({ ok: true, users: rows.results || [] }, 200, headers);
+        const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limit") || 50)));
+        const offset = Math.max(0, Number(url.searchParams.get("offset") || 0));
+        const rows = await env.DB.prepare("SELECT u.user_id, u.display_name, u.role, u.status, u.created_at, COUNT(d.id) AS device_count FROM arohi_users u LEFT JOIN arohi_devices d ON d.owner_id = u.user_id AND d.revoked_at IS NULL WHERE u.role = 'user' GROUP BY u.user_id ORDER BY u.created_at DESC LIMIT ? OFFSET ?").bind(limit, offset).all();
+        const total = await env.DB.prepare("SELECT COUNT(*) AS total FROM arohi_users WHERE role = 'user'").first();
+        return json({ ok: true, users: rows.results || [], total: total?.total || 0, limit, offset }, 200, headers);
       }
       if (url.pathname === "/api/admin/users" && request.method === "POST") {
         const body = await readJson(request, 2000);
