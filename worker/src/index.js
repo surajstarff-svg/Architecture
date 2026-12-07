@@ -309,13 +309,35 @@ export default {
 
 
     // Tenant-scoped employee profiles, work queue, approval records and audit trail.
-    if (["/api/employees", "/api/tasks", "/api/tasks/run", "/api/manager/plan", "/api/manager/run", "/api/manager/retry", "/api/action-approvals", "/api/action-approvals/decision", "/api/audit"].includes(url.pathname)) {
+    if (["/api/employees", "/api/tasks", "/api/tasks/run", "/api/manager/plan", "/api/manager/run", "/api/manager/retry", "/api/action-approvals", "/api/action-approvals/decision", "/api/audit", "/api/integrations", "/api/action-execute"].includes(url.pathname)) {
       if (!env.DB) return json({ ok: false, error: "Workspace database is unavailable." }, 503, headers);
       const actor = await authenticateDevice(request, env);
       if (!actor) return json({ ok: false, error: "Sign-in required." }, 401, headers);
       const ownerId = actor.owner_id;
       const flags = await env.DB.prepare("SELECT feature_key, enabled FROM arohi_feature_flags").all();
       const policy = Object.fromEntries((flags.results || []).map(x => [x.feature_key, Boolean(x.enabled)]));
+      if (url.pathname === "/api/integrations" && request.method === "GET") {
+        return json({
+          ok: true,
+          generatedAt: new Date().toISOString(),
+          appControlEnabled: false,
+          externalExecutorAvailable: false,
+          integrations: [
+            { id: "youtube", name: "YouTube", connected: false, status: "not_connected", capabilities: ["draft_comments", "video_metadata"], liveActions: false },
+            { id: "instagram", name: "Instagram", connected: false, status: "not_connected", capabilities: ["caption_drafts", "hashtag_drafts", "content_plans"], liveActions: false },
+            { id: "whatsapp", name: "WhatsApp", connected: false, status: "not_connected", capabilities: ["message_drafts"], liveActions: false },
+            { id: "facebook", name: "Facebook", connected: false, status: "not_connected", capabilities: ["post_drafts"], liveActions: false },
+            { id: "google", name: "Google", connected: false, status: "not_connected", capabilities: ["workflow_plans"], liveActions: false }
+          ],
+          localAndroidBridge: { installedInApp: true, mode: "opt_in_metadata_observation_only", readsScreenText: false, performsClicks: false },
+          availableNow: ["tenant_scoped_ai_text_tasks", "specialist_agent_routing", "manager_review", "draft_generation"],
+          unavailableUntilOfficialAuthorization: ["live_web_research", "video_rendering", "social_media_comments", "social_media_publishing", "whatsapp_sending", "cross_app_clicks", "payments_or_money_transfers"],
+          note: "No external account is connected. Approval records do not execute actions. A verified official provider adapter and user-authorized connection are required before any external action can run."
+        }, 200, headers);
+      }
+      if (url.pathname === "/api/action-execute" && request.method === "POST") {
+        return json({ ok: false, error: "External action execution is disabled. No verified official provider adapter is configured; approval records cannot execute app actions." }, 403, headers);
+      }
       if (policy.employee_beta !== true && ["/api/employees", "/api/tasks", "/api/tasks/run", "/api/manager/plan", "/api/manager/run", "/api/manager/retry"].includes(url.pathname)) {
         return json({ ok: false, error: "AI employee workspace is not enabled by the Owner yet." }, 403, headers);
       }
