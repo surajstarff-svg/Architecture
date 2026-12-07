@@ -103,15 +103,14 @@ test("chat preserves the client contract and keeps the API key server-side", asy
       })
     });
     const response = await worker.fetch(request, {
-      GEMINI_API_KEY: "test-secret",
-      GEMINI_MODEL: "gemini-test-model"
+      GEMINI_API_KEY: "test-secret"
     });
     const result = await response.json();
 
     assert.equal(response.status, 200);
     assert.deepEqual(result, { ok: true, reply: "नमस्ते सूरज" });
     assert.equal(response.headers.get("Access-Control-Allow-Origin"), "https://surajstarff-svg.github.io");
-    assert.equal(captured.url, "https://generativelanguage.googleapis.com/v1beta/models/gemini-test-model:generateContent");
+    assert.equal(captured.url, "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent");
     assert.equal(captured.options.headers["x-goog-api-key"], "test-secret");
     const sent = JSON.parse(captured.options.body);
     assert.match(sent.systemInstruction.parts[0].text, /AI manager/);
@@ -121,6 +120,8 @@ test("chat preserves the client contract and keeps the API key server-side", asy
     assert.equal(sent.contents[0].role, "user");
     assert.equal(sent.contents[1].role, "model");
     assert.equal(sent.contents[2].parts[0].text, "नमस्ते");
+    assert.equal(sent.generationConfig.thinkingConfig.thinkingLevel, "minimal");
+    assert.equal(sent.generationConfig.maxOutputTokens, 1024);
     assert.equal(JSON.stringify(result).includes("test-secret"), false);
   } finally {
     globalThis.fetch = originalFetch;
