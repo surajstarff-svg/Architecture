@@ -652,3 +652,62 @@ test("Arohi Manager cannot plan or queue subtasks during CEO Emergency Stop", as
     assert.equal(providerCalled,false);
   }finally{globalThis.fetch=originalFetch;}
 });
+
+
+test("Arohi Manager runs assigned employee subtasks and returns a reviewed result", async () => {
+  const { createHash } = await import("node:crypto");
+  const token = "manager-run-owner-token";
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const batchId = "mgr_0123456789abcdef01234567";
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      let args = [];
+      return {
+        bind(...values) { args = values; return this; },
+        async first() {
+          if (sql.includes("FROM arohi_devices")) return args[0] === tokenHash ? {id:"device",owner_id:"tenant-run"} : null;
+          if (sql.includes("feature_key = 'emergency_stop'")) return {enabled:0};
+          if (sql.includes("FROM arohi_permission_grants")) return {limits_json:"{}"};
+          if (sql.includes("FROM arohi_manager_runs WHERE batch_id")) return {batch_id:batchId,goal:"एक छोटा परिचय पेज तैयार करना",status:"pending",review_text:null};
+          if (sql.includes("UPDATE arohi_manager_runs SET status = 'in_progress'")) return {batch_id:batchId};
+          if (sql.includes("UPDATE arohi_tasks SET status = 'in_progress'")) return {task_id:args[0]};
+          return null;
+        },
+        async all() {
+          if (sql.includes("FROM arohi_feature_flags")) return {results:[{feature_key:"employee_beta",enabled:1}]};
+          if (sql.includes("FROM arohi_tasks t LEFT JOIN")) return {results:[
+            {task_id:"task-a",employee_id:"emp-a",title:"परिचय लिखें",details:"संक्षिप्त परिचय तैयार करें",status:"queued",employee_name:"लेखन कर्मचारी",employee_department:"writing"},
+            {task_id:"task-b",employee_id:"emp-b",title:"भाषा जाँचें",details:"भाषा और स्पष्टता जाँचें",status:"queued",employee_name:"समीक्षा कर्मचारी",employee_department:"review"}
+          ]};
+          return {results:[]};
+        },
+        async run() { writes.push({sql,args}); return {success:true}; }
+      };
+    }
+  };
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    const text = calls === 1 ? "परिचय का पहला ड्राफ्ट।" : calls === 2 ? "भाषा सरल और स्पष्ट है।" : "दोनों कर्मचारियों के परिणाम जाँचे गए। परिचय तैयार है।";
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text}]}}]}),{status:200});
+  };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/manager/run",{
+      method:"POST",
+      headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},
+      body:JSON.stringify({batchId})
+    }),{DB:db,GEMINI_API_KEY:"server-only-manager-run"});
+    const result = await response.json();
+    assert.equal(response.status,200);
+    assert.equal(result.status,"completed");
+    assert.equal(result.tasks.length,2);
+    assert.match(result.review,/दोनों कर्मचारियों/);
+    assert.equal(calls,3);
+    assert.ok(writes.some(x=>x.sql.includes("status = 'completed'") && x.args[0] === "परिचय का पहला ड्राफ्ट।"));
+    assert.ok(writes.some(x=>x.sql.includes("manager.run_completed")));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
