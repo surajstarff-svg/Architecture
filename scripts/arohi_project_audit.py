@@ -65,10 +65,11 @@ def main():
         if ANDROID.exists():
             android_source = ANDROID.read_text(encoding="utf-8")
             android_match = re.search(r'AI_API_URL\s*=\s*"([^"]+)"', android_source)
-            web_match = re.search(r'"(https://[^"]+/api/chat)"', source)
-            if not android_match or not web_match:
+            web_base_match = re.search(r'const\\s+AROHI_API\\s*=\\s*"(https://[^"]+)"', source)
+            web_uses_chat = 'AROHI_API + "/api/chat"' in source
+            if not android_match or not web_base_match or not web_uses_chat:
                 errors.append("Could not verify the AI chat endpoint in both clients")
-            elif android_match.group(1) != web_match.group(1):
+            elif android_match.group(1) != web_base_match.group(1) + "/api/chat":
                 errors.append("Website and Android use different AI chat endpoints")
 
             if "private String mathAnswer(String text)" not in android_source or "function mathAnswer(text)" not in source:
