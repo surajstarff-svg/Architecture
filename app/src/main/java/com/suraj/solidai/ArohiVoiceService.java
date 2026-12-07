@@ -52,6 +52,10 @@ public class ArohiVoiceService extends Service implements TextToSpeech.OnInitLis
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (getSharedPreferences("solid_memory", MODE_PRIVATE).getBoolean("arohi_emergency_stop", false)) {
+            stopAssistant();
+            return START_NOT_STICKY;
+        }
         String action = intent == null ? "start" : intent.getAction();
         if ("stop".equals(action)) {
             stopAssistant();
