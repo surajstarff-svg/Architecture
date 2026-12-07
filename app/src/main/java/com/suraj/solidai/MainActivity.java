@@ -292,7 +292,15 @@ private Runnable timerRunnable;
             }
             return false;
         });
-        composer.setVisibility(View.GONE);
+        composer.setVisibility(View.VISIBLE);
+
+        // The chat area expands to consume remaining screen space; the composer
+        // and primary controls remain visible without scrolling the whole page.
+        chatCard.setVisibility(View.VISIBLE);
+        rootLayout.addView(chatCard, chatParams);
+        LinearLayout.LayoutParams composerParams = new LinearLayout.LayoutParams(-1, dp(compactHeightForLayout() ? 46 : 52));
+        composerParams.setMargins(0, dp(2), 0, dp(2));
+        rootLayout.addView(composer, composerParams);
 
         TextView note = label("Arohi: आपकी मैनेजर  •  आप: Owner / CEO", 9, Color.GRAY);
         note.setGravity(Gravity.CENTER);
