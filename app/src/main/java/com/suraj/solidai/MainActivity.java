@@ -358,6 +358,7 @@ private Runnable timerRunnable;
                     prefs.edit().putString("arohi_team_members", updated).apply();
                     showTeamManagement();
                 }))
+                .setNeutralButton("Cloud Employee Workspace खोलें", (d, w) -> openWeb("https://surajstarff-svg.github.io/Arohi/account.html"))
                 .setNegativeButton("बंद करें", null).show();
     }
 
@@ -372,15 +373,8 @@ private Runnable timerRunnable;
                     prefs.edit().putString("arohi_tasks", updated).apply();
                     showWorkCenter();
                 }))
-                .setNeutralButton("पहला कार्य पूरा करें", (d, w) -> {
-                    String current = prefs.getString("arohi_tasks", "");
-                    if (!current.isEmpty()) {
-                        String[] lines = current.split("\\n", 2);
-                        if (lines.length > 1) prefs.edit().putString("arohi_tasks", "पूरा: " + lines[0].replaceFirst("^बाकी: ", "") + "\\n" + lines[1]).apply();
-                        else prefs.edit().putString("arohi_tasks", "पूरा: " + lines[0].replaceFirst("^बाकी: ", "")).apply();
-                    }
-                    showWorkCenter();
-                }).setNegativeButton("बंद करें", null).show();
+                .setNeutralButton("Cloud Task Center खोलें", (d, w) -> openWeb("https://surajstarff-svg.github.io/Arohi/account.html"))
+                .setNegativeButton("बंद करें", null).show();
     }
 
     private void showEmployeeTestCenter() {
@@ -1142,7 +1136,7 @@ private String sendToAI(String question) throws Exception {
                 + "विभाग:\\n" + (departments.isEmpty() ? "अभी विभाग नहीं जोड़े गए।" : departments.replace("\\\\n", "\\n"))
                 + "\\n\\nArohi आपके निर्देश लेगी, विभागों में काम बाँटने की योजना बनाएगी और रिपोर्ट देगी। "
                 + "बाहरी या संवेदनशील कार्रवाई से पहले आपकी स्पष्ट मंजूरी जरूरी होगी।\\n\\n"
-                + "नोट: वास्तविक parallel AI agents और स्वचालित सर्वर task execution अभी लागू नहीं हैं।";
+                + "आरोही Cloud Workspace में 2–4 सीमित टेक्स्ट टास्क कर्मचारियों को बाँट सकती है, उनका काम करवा सकती है और परिणाम की समीक्षा कर सकती है। बाहरी ऐप कार्रवाई अभी अलग सुरक्षा मंजूरी के बिना नहीं चलती।";
         new AlertDialog.Builder(this)
                 .setTitle("👑 Arohi AI Company")
                 .setMessage(message)
