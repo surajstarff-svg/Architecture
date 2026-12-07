@@ -102,7 +102,7 @@ export default {
     }
 
     if (url.pathname === "/health" && request.method === "GET") {
-      return json({ ok: true, service: "arohi-ai-api" }, 200, headers);
+      return json({ ok: true, service: "arohi-ai-api", aiConfigured: Boolean(env.GEMINI_API_KEY) }, 200, headers);
     }
 
     if (url.pathname !== "/api/chat") {
@@ -168,7 +168,7 @@ export default {
     ];
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 25000);
+    const timeout = setTimeout(() => controller.abort(), 28000);
 
     try {
       const upstream = await fetch(
@@ -182,7 +182,7 @@ export default {
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: AROHI_SYSTEM_INSTRUCTION }] },
             contents,
-            generationConfig: { temperature: 0.7, maxOutputTokens: 2048 }
+            generationConfig: { temperature: 0.7, maxOutputTokens: 1024 }
           }),
           signal: controller.signal
         }
@@ -190,12 +190,13 @@ export default {
 
       const result = await upstream.json().catch(() => ({}));
       if (!upstream.ok) {
+        console.error("Gemini upstream error", { status: upstream.status, model });
         const status = upstream.status === 429 ? 429 : 502;
         return json({
           ok: false,
           error: upstream.status === 429
             ? "AI service is busy. Please try again shortly."
-            : "AI service request failed."
+            : "AI provider returned an error (HTTP " + upstream.status + ")."
         }, status, headers);
       }
 
@@ -207,9 +208,10 @@ export default {
       return json({ ok: true, reply }, 200, headers);
     } catch (error) {
       const timedOut = error?.name === "AbortError";
+      console.error("Gemini request failed", { name: error?.name || "Error", model, timedOut });
       return json({
         ok: false,
-        error: timedOut ? "AI response timed out. Please try again." : "AI service is temporarily unavailable."
+        error: timedOut ? "Gemini did not respond within 28 seconds. Please try again." : "AI service is temporarily unavailable."
       }, 504, headers);
     } finally {
       clearTimeout(timeout);
