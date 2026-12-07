@@ -5,7 +5,19 @@ import worker from "../worker/src/index.js";
 test("health endpoint reports service status without exposing secrets", async () => {
   const response = await worker.fetch(new Request("https://example.test/health"), {});
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { ok: true, service: "arohi-ai-api" });
+  assert.deepEqual(await response.json(), { ok: true, service: "arohi-ai-api", aiConfigured: false });
+});
+
+test("health endpoint reports only whether the server-side key is configured", async () => {
+  const response = await worker.fetch(new Request("https://example.test/health"), {
+    GEMINI_API_KEY: "test-only-secret"
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    ok: true,
+    service: "arohi-ai-api",
+    aiConfigured: true
+  });
 });
 
 test("unknown routes return 404", async () => {
