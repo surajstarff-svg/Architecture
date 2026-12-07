@@ -328,7 +328,8 @@ export default {
         const stop = await env.DB.prepare("SELECT enabled FROM arohi_feature_flags WHERE feature_key = 'emergency_stop' LIMIT 1").first();
         if (stop?.enabled) return json({ ok: false, error: "CEO Emergency Stop is active. Arohi team execution is paused." }, 423, headers);
         const grant = await env.DB.prepare("SELECT limits_json FROM arohi_permission_grants WHERE permission_key = 'ai_text_tasks' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1").first();
-        if (!grant || !geminiApiKey) return json({ ok: false, error: "CEO की स्थायी AI अनुमति या AI सेवा उपलब्ध नहीं है।" }, 403, headers);
+        const delegationGrant = await env.DB.prepare("SELECT grant_id FROM arohi_permission_grants WHERE permission_key = 'employee_delegation' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1").first();
+        if (!grant || !delegationGrant || !geminiApiKey) return json({ ok: false, error: "CEO की स्थायी AI और employee delegation अनुमतियाँ या AI सेवा उपलब्ध नहीं हैं।" }, 403, headers);
         const run = await env.DB.prepare("SELECT batch_id, goal, status, review_text FROM arohi_manager_runs WHERE batch_id = ? AND owner_id = ? LIMIT 1").bind(batchId, ownerId).first();
         if (!run) return json({ ok: false, error: "यह manager batch इस अकाउंट में नहीं मिला।" }, 404, headers);
         if (run.status === "completed") return json({ ok: true, batch_id: batchId, status: "completed", review: run.review_text || "", cached: true }, 200, headers);
@@ -401,6 +402,11 @@ export default {
           if (!reviewResponse.ok) throw new Error("Arohi manager review failed with HTTP " + reviewResponse.status + ".");
           const review = extractReply(reviewPayload);
           if (!review) throw new Error("Arohi manager returned an empty review.");
+          const finalStop = await env.DB.prepare("SELECT enabled FROM arohi_feature_flags WHERE feature_key = 'emergency_stop' LIMIT 1").first();
+          if (finalStop?.enabled) {
+            await env.DB.prepare("UPDATE arohi_manager_runs SET status = 'cancelled', execution_error = 'CEO Emergency Stop activated before final review was saved.', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE batch_id = ? AND owner_id = ?").bind(batchId, ownerId).run();
+            return json({ ok: false, error: "CEO Emergency Stop सक्रिय हुआ। अंतिम समीक्षा सेव नहीं की गई।", tasks: employeeResults }, 423, headers);
+          }
           await env.DB.prepare("UPDATE arohi_manager_runs SET status = 'completed', review_text = ?, execution_error = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE batch_id = ? AND owner_id = ?").bind(review.slice(0, 14000), batchId, ownerId).run();
           await env.DB.prepare("INSERT INTO arohi_audit_log (audit_id, owner_id, actor_id, event_type, detail) VALUES (?, ?, ?, 'manager.run_completed', ?)").bind(randomToken(12), ownerId, ownerId, "Arohi completed and reviewed batch " + batchId).run();
           return json({ ok: true, batch_id: batchId, status: "completed", tasks: employeeResults.map(x => ({ task_id: x.task_id, title: x.title, employee: x.employee, department: x.department, result: x.result.slice(0, 10000) })), review, execution: "employee_subtasks_completed_and_manager_reviewed" }, 200, headers);
