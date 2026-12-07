@@ -240,3 +240,78 @@ test("employee and task records are disabled until Owner enables the employee be
   }), { DB: db });
   assert.equal(response.status, 403);
 });
+
+
+test("signed-in tenant can execute its queued Gemini task and save the result", async () => {
+  const { createHash } = await import("node:crypto");
+  const token = "employee-run-test-token";
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      let args = [];
+      return {
+        bind(...values) { args = values; return this; },
+        async first() {
+          if (sql.includes("FROM arohi_devices")) return args[0] === tokenHash ? { id: "device-one", owner_id: "tenant-one" } : null;
+          if (sql.includes("UPDATE arohi_tasks SET status = 'in_progress'")) return args[0] === "task-one" && args[1] === "tenant-one" ? { task_id: "task-one", employee_id: null, title: "सारांश बनाओ", details: "इस विषय का छोटा सारांश बनाओ" } : null;
+          if (sql.includes("SELECT status FROM arohi_tasks")) return null;
+          return null;
+        },
+        async all() { return { results: [{ feature_key: "employee_beta", enabled: 1 }] }; },
+        async run() { writes.push({ sql, args }); return { success: true }; }
+      };
+    }
+  };
+  const originalFetch = globalThis.fetch;
+  let called = false;
+  globalThis.fetch = async (url, options) => {
+    called = true;
+    assert.match(String(url), /generativelanguage.googleapis.com/);
+    assert.equal(options.headers["x-goog-api-key"], "server-only-test-key");
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "यह तैयार सारांश है।" }] } }] }), { status: 200 });
+  };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/tasks/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: JSON.stringify({ taskId: "task-one" })
+    }), { DB: db, GEMINI_API_KEY: "server-only-test-key" });
+    const result = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(result.execution, "gemini_task_completed");
+    assert.equal(result.task.result, "यह तैयार सारांश है।");
+    assert.equal(called, true);
+    assert.ok(writes.some(x => x.sql.includes("status = 'completed'") && x.args[0] === "यह तैयार सारांश है।"));
+    assert.ok(writes.some(x => x.sql.includes("task.completed")));
+    assert.equal(JSON.stringify(result).includes("server-only-test-key"), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Gemini task execution cannot claim a task from another tenant", async () => {
+  const { createHash } = await import("node:crypto");
+  const token = "other-tenant-token";
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const db = {
+    prepare(sql) {
+      let args = [];
+      return {
+        bind(...values) { args = values; return this; },
+        async first() {
+          if (sql.includes("FROM arohi_devices")) return args[0] === tokenHash ? { id: "device-two", owner_id: "tenant-two" } : null;
+          return null;
+        },
+        async all() { return { results: [{ feature_key: "employee_beta", enabled: 1 }] }; }
+      };
+    }
+  };
+  const response = await worker.fetch(new Request("https://example.test/api/tasks/run", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+    body: JSON.stringify({ taskId: "tenant-one-task" })
+  }), { DB: db, GEMINI_API_KEY: "unused-test-key" });
+  assert.equal(response.status, 404);
+  assert.equal((await response.json()).ok, false);
+});
