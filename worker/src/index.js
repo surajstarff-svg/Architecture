@@ -216,7 +216,6 @@ export default {
         const body = await readJson(request, 2000);
         if (typeof body?.userId !== "string" || !["active","disabled"].includes(body?.status)) return json({ ok: false, error: "Valid userId and status are required." }, 400, headers);
         await env.DB.prepare("UPDATE arohi_users SET status = ? WHERE user_id = ? AND role = 'user'").bind(body.status, body.userId).run();
-        if (body.status === "disabled") await env.DB.prepare("UPDATE arohi_devices SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE owner_id = ? AND revoked_at IS NULL").bind(body.userId).run();
         return json({ ok: true }, 200, headers);
       }
       if (url.pathname === "/api/admin/features" && request.method === "GET") {
