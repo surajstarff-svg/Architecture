@@ -85,9 +85,6 @@ private Runnable timerRunnable;
         tts = new TextToSpeech(this, this);
         buildScreen();
         restoreChatState();
-        if (prefs.getString("device_token", "").isEmpty()) {
-            mainHandler.postDelayed(this::showDevicePairingDialog, 900);
-        }
         if (chat.length() == 0) {
             addLine("Arohi AI", "नमस्ते सर! मैं आपकी AI मैनेजर हूँ। मुझे बुलाने के लिए ‘आरोही’ कहें।");
         }
@@ -98,14 +95,32 @@ private Runnable timerRunnable;
         }
     }
 
+    private void showPersonalSetup() {
+        EditText nameInput = new EditText(this);
+        nameInput.setSingleLine(true);
+        nameInput.setHint("इस डिवाइस पर आपका नाम");
+        nameInput.setText(prefs.getString("profile_name", ""));
+        new AlertDialog.Builder(this)
+                .setTitle("मेरा व्यक्तिगत सेटअप")
+                .setMessage("यह प्रोफाइल केवल इसी फोन में सेव होगी। दूसरे व्यक्ति के फोन की सेटिंग, नाम और सुरक्षा नियंत्रण इससे अलग रहेंगे।")
+                .setView(nameInput)
+                .setPositiveButton("सेव करें", (d, w) -> {
+                    String value = nameInput.getText().toString().trim();
+                    prefs.edit().putString("profile_name", value).apply();
+                    Toast.makeText(this, "इस डिवाइस की प्रोफाइल सेव हो गई।", Toast.LENGTH_LONG).show();
+                })
+                .setNegativeButton("रद्द करें", null)
+                .show();
+    }
+
     private void showDevicePairingDialog() {
         EditText tokenInput = new EditText(this);
         tokenInput.setSingleLine(true);
         tokenInput.setHint("वेबसाइट से बनाया गया Android Token");
         tokenInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
         new AlertDialog.Builder(this)
-                .setTitle("Arohi Owner Pairing")
-                .setMessage("Shared Memory चालू करने के लिए अपनी Arohi वेबसाइट से बनाया गया Android Token यहाँ दर्ज करें। Token किसी के साथ साझा न करें।")
+                .setTitle("Owner Device Pairing")
+                .setMessage("यह विकल्प केवल अपने Owner खाते के दूसरे निजी डिवाइस को जोड़ने के लिए है। सामान्य उपयोगकर्ता इसे खाली छोड़ सकते हैं। अपना Token किसी अन्य व्यक्ति को न दें—इससे आपकी साझा मेमोरी तक पहुँच मिल सकती है।")
                 .setView(tokenInput)
                 .setPositiveButton("सुरक्षित रूप से जोड़ें", (dialog, which) -> {
                     String token = tokenInput.getText().toString().trim();
@@ -121,7 +136,7 @@ private Runnable timerRunnable;
     }
 
     private void showSettingsDialog() {
-        String[] items = new String[]{"👑 Owner Security Control", "वॉइस और वेक-वर्ड", "मैनेजर और कर्मचारी", "कंपनी और विभाग", "Employee Test Center", "मेमोरी और ज्ञान", "थीम बदलें", "Owner / Android डिवाइस जोड़ें"};
+        String[] items = new String[]{"👑 Owner Security Control", "वॉइस और वेक-वर्ड", "मैनेजर और कर्मचारी", "कंपनी और विभाग", "Employee Test Center", "मेमोरी और ज्ञान", "थीम बदलें", "Owner / Android डिवाइस जोड़ें", "मेरा प्रोफाइल / Personal Setup"};
         new AlertDialog.Builder(this).setTitle("⚙ Arohi Settings").setItems(items, (dialog, which) -> {
             if (which == 0) {
                 showOwnerSecurityControl();
@@ -131,6 +146,8 @@ private Runnable timerRunnable;
                 applyTheme();
             } else if (which == 7) {
                 showDevicePairingDialog();
+            } else if (which == 8) {
+                showPersonalSetup();
             } else {
                 if (which == 1) showVoiceSettings();
                 else if (which == 2) showTeamManagement();
