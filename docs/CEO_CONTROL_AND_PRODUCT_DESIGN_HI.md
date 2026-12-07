@@ -118,14 +118,14 @@ API के हर executor में सर्वर-साइड जाँच �
 - सर्वर-स्तरीय Emergency Stop: chat/new task start रोकना, queued/in-progress task cancel करना और pending approvals expire करना।
 - CEO Dashboard के लिए users, employees, active tasks और pending approvals के summary metrics; कंपनी-स्तरीय Audit History endpoint और वेबसाइट UI।
 - वेबसाइट पर CEO Emergency Stop, Permanent Permission Center, global approval review और Arohi Manager planning/run controls।
-- Android Owner Security panel को server-side CEO verification, global Emergency Stop, permission activation और overview metrics से जोड़ना; Android team/task menus Cloud Workspace खोलते हैं।
+- Android Owner Security panel server-side CEO verification, global Emergency Stop, permission activation और overview metrics से जुड़ा है। Android के native Team/Task Center अब authenticated cloud APIs से कर्मचारी/टास्क पढ़ते हैं; कर्मचारी/टास्क जोड़ना और queued text task चलाना भी उपलब्ध है।
 - Arohi Manager 2–4 text-only subtasks बनाकर उन्हें उपलब्ध कर्मचारियों को assign करता है; प्रत्येक subtask Gemini से चलता है और अंत में Arohi संयुक्त परिणाम की समीक्षा करती है। यह Worker tests और deployment में सत्यापित है।
 - सीमित opt-in Accessibility scaffold; यह अभी स्क्रीन टेक्स्ट नहीं पढ़ता और ऐप में क्लिक/पोस्ट/मैसेज नहीं करता।
 
 **अभी बाकी / अलग से पूरा करना होगा:**
 - बाहरी ऐप कार्रवाई के लिए सुरक्षित, सीमित executor और exact action parameters/hash/expiry से जुड़ी one-time approval consumption। अभी approval केवल रिकॉर्ड होता है; कोई बाहरी कार्रवाई नहीं चलती।
-- कर्मचारी के असफल subtask को उसी batch में सुरक्षित रूप से retry करने और समीक्षा दोबारा चलाने का विकल्प।
-- Android में पूर्ण native employee/task workspace; फिलहाल ऐप Cloud Workspace खोलता है।
+- असफल Arohi Manager batch को उसी batch ID से सुरक्षित रूप से reset करके फिर चलाने और manager review दोबारा कराने का विकल्प; Worker tests, वेबसाइट UI और Worker deployment में जोड़ा/सत्यापित।
+- Android में Arohi Manager का पूरा plan/run/review इंटरफेस अभी वेबसाइट Cloud Workspace में है; native ऐप में employee/task सूची, जोड़ना और queued task execution उपलब्ध है।
 - नवीनतम Android build और वेबसाइट deployment की अंतिम workflow पुष्टि: Android build और वेबसाइट JavaScript/Pages deployment के उपलब्ध नवीनतम runs सफल हैं। APK अभी डाउनलोड नहीं करना है।
 
 स्थायी अनुमति का दायरा सीमित है: प्रति अकाउंट प्रतिदिन अधिकतम 50 टास्क और कुल शीर्षक+विवरण 4,160 अक्षर। AI Employee Workspace आमंत्रित खातों के लिए सक्षम है। बाहरी पोस्ट, संदेश, खरीदारी, डिलीट, सेटिंग बदलाव या दूसरे यूज़र के निजी डेटा को स्थायी अनुमति में शामिल नहीं किया गया है।
@@ -138,7 +138,7 @@ API के हर executor में सर्वर-साइड जाँच �
 4. CEO Dashboard — वेबसाइट और Android में आधारभूत summary जोड़ी गई।
 5. वेबसाइट/Worker deployment और Android build — नवीनतम workflow परिणाम अंतिम पुष्टि के अधीन।
 6. सुरक्षित action-bound approvals, external executor और पूर्ण multi-agent orchestration।
-7. शेष Android workspace, audit history और end-to-end परीक्षण।
+7. Android native employee/task center का आधार जोड़ा गया; अब Android पर Manager plan/run/review और व्यापक end-to-end परीक्षण बाकी हैं।
 8. सभी परीक्षण सफल होने के बाद ही अंतिम APK artifact की जाँच। APK अभी डाउनलोड नहीं करना है।
 
 **पूर्णता का नियम:** कोई सुविधा तब तक “तैयार” नहीं कही जाएगी जब तक उसका code, test result और deployment/build evidence उपलब्ध न हो।
