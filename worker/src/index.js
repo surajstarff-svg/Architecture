@@ -157,6 +157,75 @@ export default {
       return json({ ok: true, token, deviceId, message: "Device paired. Store this token securely; it will not be shown again." }, 200, headers);
     }
 
+
+    // Independent invited user accounts. Every account receives a distinct owner_id,
+    // so existing memory queries remain tenant-isolated by construction.
+    if (url.pathname === "/api/register" && request.method === "POST") {
+      if (!env.DB) return json({ ok: false, error: "Account database is unavailable." }, 503, headers);
+      const body = await readJson(request, 3000);
+      const code = typeof body?.inviteCode === "string" ? body.inviteCode.trim() : "";
+      const displayName = typeof body?.displayName === "string" ? body.displayName.trim().slice(0, 80) : "";
+      if (!code || code.length > 100 || !displayName) {
+        return json({ ok: false, error: "A valid invitation code and display name are required." }, 400, headers);
+      }
+      const codeHash = await sha256Hex(code);
+      const invite = await env.DB.prepare(
+        "SELECT code_hash FROM arohi_invites WHERE code_hash = ? AND used_at IS NULL AND expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now') LIMIT 1"
+      ).bind(codeHash).first();
+      if (!invite) return json({ ok: false, error: "Invitation code is invalid, expired, or already used." }, 401, headers);
+      const userId = "user_" + randomToken(12);
+      const token = randomToken(32);
+      const deviceId = randomToken(16);
+      try {
+        await env.DB.batch([
+          env.DB.prepare("INSERT INTO arohi_users (user_id, display_name, role, status) VALUES (?, ?, 'user', 'active')").bind(userId, displayName),
+          env.DB.prepare("INSERT INTO arohi_devices (id, owner_id, token_hash, device_name) VALUES (?, ?, ?, ?)").bind(deviceId, userId, await sha256Hex(token), "Arohi " + displayName),
+          env.DB.prepare("UPDATE arohi_invites SET used_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), used_by = ? WHERE code_hash = ? AND used_at IS NULL").bind(userId, codeHash)
+        ]);
+      } catch (error) {
+        console.error("User registration failed", { name: error?.name || "Error" });
+        return json({ ok: false, error: "Account creation failed. Please request a fresh invitation." }, 409, headers);
+      }
+      return json({ ok: true, user: { id: userId, name: displayName, role: "user" }, token, deviceId, features: { voice: true, memory: true, team: true, tasks: true }, message: "Your private Arohi account is ready. Keep this sign-in token private." }, 201, headers);
+    }
+
+    if (url.pathname.startsWith("/api/admin/") && ["GET", "POST"].includes(request.method)) {
+      if (!env.DB) return json({ ok: false, error: "Admin database is unavailable." }, 503, headers);
+      const admin = await authenticateDevice(request, env);
+      if (!admin || admin.owner_id !== "primary-owner") {
+        return json({ ok: false, error: "Owner/Admin permission required." }, 403, headers);
+      }
+      if (url.pathname === "/api/admin/invites" && request.method === "POST") {
+        const body = await readJson(request, 2000);
+        const count = Math.max(1, Math.min(5, Number.isInteger(body?.count) ? body.count : 1));
+        const invites = [];
+        for (let i = 0; i < count; i++) {
+          const code = randomToken(8);
+          const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+          await env.DB.prepare("INSERT INTO arohi_invites (code_hash, created_by, expires_at) VALUES (?, ?, ?)").bind(await sha256Hex(code), admin.owner_id, expiresAt).run();
+          invites.push({ code, expiresAt });
+        }
+        return json({ ok: true, invites, note: "Each invitation can be used once. Share each code privately with one tester." }, 201, headers);
+      }
+      if (url.pathname === "/api/admin/users" && request.method === "GET") {
+        const rows = await env.DB.prepare("SELECT u.user_id, u.display_name, u.role, u.status, u.created_at, COUNT(d.id) AS device_count FROM arohi_users u LEFT JOIN arohi_devices d ON d.owner_id = u.user_id AND d.revoked_at IS NULL WHERE u.role = 'user' GROUP BY u.user_id ORDER BY u.created_at DESC LIMIT 100").all();
+        return json({ ok: true, users: rows.results || [] }, 200, headers);
+      }
+      if (url.pathname === "/api/admin/features" && request.method === "GET") {
+        const rows = await env.DB.prepare("SELECT feature_key, enabled, updated_at FROM arohi_feature_flags ORDER BY feature_key").all();
+        return json({ ok: true, features: rows.results || [] }, 200, headers);
+      }
+      if (url.pathname === "/api/admin/features" && request.method === "POST") {
+        const body = await readJson(request, 3000);
+        const key = typeof body?.key === "string" ? body.key.trim() : "";
+        const allowed = new Set(["voice", "memory", "team", "tasks", "app_control", "employee_beta"]);
+        if (!allowed.has(key) || typeof body?.enabled !== "boolean") return json({ ok: false, error: "Unsupported feature or invalid enabled value." }, 400, headers);
+        await env.DB.prepare("INSERT INTO arohi_feature_flags (feature_key, enabled, updated_by) VALUES (?, ?, ?) ON CONFLICT(feature_key) DO UPDATE SET enabled = excluded.enabled, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), updated_by = excluded.updated_by").bind(key, body.enabled ? 1 : 0, admin.owner_id).run();
+        return json({ ok: true, key, enabled: body.enabled }, 200, headers);
+      }
+      return json({ ok: false, error: "Admin endpoint not found." }, 404, headers);
+    }
+
     if (url.pathname === "/api/devices" && ["GET", "POST", "DELETE"].includes(request.method)) {
       if (!env.DB) return json({ ok: false, error: "Device database is unavailable." }, 503, headers);
       const ownerDevice = await authenticateDevice(request, env);
