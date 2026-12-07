@@ -22,6 +22,7 @@ import android.view.inputmethod.EditorInfo;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -166,8 +167,14 @@ private Runnable timerRunnable;
         button.setTextSize(14);
         button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         button.setTextColor(Color.WHITE);
-        button.setBackground(rounded(primary ? Color.rgb(75, 105, 225) : Color.rgb(35, 48, 83),
-                primary ? Color.rgb(135, 160, 255) : Color.rgb(75, 94, 145)));
+        GradientDrawable premium = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                primary
+                    ? new int[]{Color.rgb(24, 112, 190), Color.rgb(48, 75, 180), Color.rgb(112, 55, 165)}
+                    : new int[]{Color.rgb(25, 57, 104), Color.rgb(39, 48, 103), Color.rgb(76, 43, 120)});
+        premium.setCornerRadius(dp(18));
+        premium.setStroke(dp(1), primary ? Color.rgb(125, 224, 255) : Color.rgb(112, 163, 235));
+        button.setBackground(premium);
+        button.setElevation(dp(7));
         button.setPadding(dp(10), dp(5), dp(10), dp(5));
     }
 
@@ -235,19 +242,36 @@ private Runnable timerRunnable;
 
         voiceStatus.setText("‘आरोही’ कहकर बोलें — कोई बटन दबाने की जरूरत नहीं");
 
-        TextView monogram = label("A", 38, Color.WHITE);
+        FrameLayout globalOrb = new FrameLayout(this);
+        GradientDrawable globe = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{Color.rgb(132, 242, 255), Color.rgb(35, 112, 220), Color.rgb(16, 24, 73)});
+        globe.setShape(GradientDrawable.OVAL);
+        globe.setStroke(dp(2), Color.rgb(130, 231, 255));
+        globalOrb.setBackground(globe);
+        globalOrb.setElevation(dp(15));
+
+        TextView globeLines = label("◎", 52, Color.rgb(111, 222, 255));
+        globeLines.setGravity(Gravity.CENTER);
+        globeLines.setAlpha(0.48f);
+        globalOrb.addView(globeLines, new FrameLayout.LayoutParams(-1, -1));
+
+        TextView monogram = label("A", 39, Color.WHITE);
         monogram.setTypeface(Typeface.SERIF, Typeface.BOLD_ITALIC);
         monogram.setGravity(Gravity.CENTER);
-        GradientDrawable orb = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{Color.rgb(52, 229, 255), Color.rgb(60, 105, 255), Color.rgb(153, 67, 255)});
-        orb.setShape(GradientDrawable.OVAL);
-        orb.setStroke(dp(2), Color.rgb(196, 232, 255));
-        monogram.setBackground(orb);
-        monogram.setElevation(dp(14));
-        LinearLayout.LayoutParams orbParams = new LinearLayout.LayoutParams(dp(70), dp(70));
+        monogram.setShadowLayer(dp(9), 0, 0, Color.rgb(65, 218, 255));
+        globalOrb.addView(monogram, new FrameLayout.LayoutParams(-1, -1));
+
+        TextView orbit = label("◯", 80, Color.rgb(255, 218, 128));
+        orbit.setGravity(Gravity.CENTER);
+        orbit.setRotation(-24f);
+        orbit.setShadowLayer(dp(7), 0, 0, Color.rgb(91, 207, 255));
+        FrameLayout.LayoutParams orbitParams = new FrameLayout.LayoutParams(dp(100), dp(48), Gravity.CENTER);
+        globalOrb.addView(orbit, orbitParams);
+
+        LinearLayout.LayoutParams orbParams = new LinearLayout.LayoutParams(dp(78), dp(78));
         orbParams.gravity = Gravity.CENTER;
         orbParams.setMargins(0, dp(2), 0, dp(4));
-        rootLayout.addView(monogram, orbParams);
+        rootLayout.addView(globalOrb, orbParams);
 
         LinearLayout dashboard = new LinearLayout(this);
         dashboard.setOrientation(LinearLayout.VERTICAL);
