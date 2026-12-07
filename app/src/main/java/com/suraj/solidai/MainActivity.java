@@ -1136,6 +1136,63 @@ private Runnable timerRunnable;
         askAI(raw);
     }
 
+
+private boolean shouldDelegateToManager(String question) {
+    String q = question == null ? "" : question.toLowerCase(Locale.ROOT);
+    String[] actionWords = {
+        "बनाओ", "बनाना", "तैयार करो", "तैयार करना", "लिखो", "लिखना",
+        "ड्राफ्ट", "मसौदा", "प्लान बनाओ", "योजना बनाओ", "काम बाँटो",
+        "काम करो", "रिसर्च करो", "खोजकर बताओ", "स्क्रिप्ट", "कैप्शन",
+        "कंटेंट", "आइडिया दो", "विचार दो", "विश्लेषण करो", "तुलना करो",
+        "create", "draft", "write", "prepare", "plan", "research", "analyze",
+        "analyse", "summarize", "script", "caption", "content"
+    };
+    boolean action = false;
+    for (String word : actionWords) {
+        if (q.contains(word)) { action = true; break; }
+    }
+    if (!action) return false;
+    String[] questionOnly = {
+        "क्या है", "कौन है", "कब है", "कहाँ है", "कितना है",
+        "कितने बजे", "समय क्या", "तारीख क्या", "what is", "who is",
+        "when is", "where is", "how much"
+    };
+    for (String phrase : questionOnly) {
+        if (q.startsWith(phrase)) return false;
+    }
+    return true;
+}
+
+private String runManagerForChat(String goal) throws Exception {
+    JSONObject planned = ownerApiRequest(
+            "/api/manager/plan", "POST", new JSONObject().put("goal", goal)
+    );
+    String batchId = planned.optString("batch_id", "");
+    if (batchId.isEmpty()) throw new Exception("आरोही का टीम प्लान सर्वर से नहीं मिला।");
+
+    JSONArray plannedTasks = planned.optJSONArray("tasks");
+    StringBuilder report = new StringBuilder("जी सर, मैंने आपका काम टीम को बाँटा है।\\n");
+    if (plannedTasks != null) {
+        for (int i = 0; i < plannedTasks.length(); i++) {
+            JSONObject task = plannedTasks.optJSONObject(i);
+            if (task == null) continue;
+            report.append("• ").append(task.optString("title", "टास्क"))
+                    .append(" — ").append(task.optString("employee_name", "AI कर्मचारी"))
+                    .append("\\n");
+        }
+    }
+
+    JSONObject completed = ownerApiRequest(
+            "/api/manager/run", "POST", new JSONObject().put("batchId", batchId)
+    );
+    JSONArray results = completed.optJSONArray("tasks");
+    report.append("\\nटीम का काम: ")
+            .append(results == null ? 0 : results.length())
+            .append(" टास्क प्रोसेस हुए।\\n\\nआरोही की समीक्षा:\\n")
+            .append(completed.optString("review", "समीक्षा उपलब्ध नहीं है।"));
+    return report.toString();
+}
+
 private void askAI(String question) {
     if (waitingForAI) {
         reply("एक जवाब अभी तैयार हो रहा है। कृपया थोड़ी देर रुकें।");
@@ -1149,9 +1206,13 @@ private void askAI(String question) {
         String answer;
 
         try {
-            answer = sendToAI(question);
+            if (shouldDelegateToManager(question) && !prefs.getString("device_token", "").isEmpty()) {
+                answer = runManagerForChat(question);
+            } else {
+                answer = sendToAI(question);
+            }
         } catch (Exception e) {
-            answer = "माफ़ कीजिए, अभी AI सर्वर से कनेक्शन नहीं हो पाया। इंटरनेट जाँचकर फिर कोशिश करें।";
+            answer = "माफ़ कीजिए, अभी यह काम पूरा नहीं हो पाया। " + e.getMessage();
         }
 
         final String finalAnswer = answer;
