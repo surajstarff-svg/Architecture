@@ -335,7 +335,7 @@ test("only the primary CEO identity can approve a request from any tenant", asyn
         bind(...values) { args = values; return this; },
         async first() {
           if (sql.includes("FROM arohi_devices")) return hashes.get(args[0]) || null;
-          if (sql.includes("SELECT owner_id FROM arohi_action_approvals")) return { owner_id: "tenant-a" };
+          if (sql.includes("FROM arohi_action_approvals WHERE action_id")) return { owner_id: "tenant-a", expires_at: new Date(Date.now() + 60000).toISOString(), parameters_hash: "hash-test" };
           if (sql.includes("UPDATE arohi_action_approvals")) return { action_id: "act-1" };
           return null;
         },
@@ -535,4 +535,34 @@ test("CEO can activate permanent scoped permissions once and revoke them", async
   }), { DB: db });
   assert.equal(revoke.status, 200);
   assert.ok(grants[0].revoked_at);
+});
+
+
+test("CEO cannot approve an expired action request", async () => {
+  const { createHash } = await import("node:crypto");
+  const token = "expired-approval-ceo-token";
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      let args = [];
+      return {
+        bind(...values) { args = values; return this; },
+        async first() {
+          if (sql.includes("FROM arohi_devices")) return args[0] === tokenHash ? { id: "owner-device", owner_id: "primary-owner" } : null;
+          if (sql.includes("FROM arohi_action_approvals WHERE action_id")) return { owner_id: "tenant-a", expires_at: "2020-01-01T00:00:00.000Z", parameters_hash: "expired-hash" };
+          return null;
+        },
+        async run() { writes.push({sql,args}); return { success: true }; }
+      };
+    }
+  };
+  const response = await worker.fetch(new Request("https://example.test/api/action-approvals/decision", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+    body: JSON.stringify({ actionId: "act-expired", decision: "approved" })
+  }), { DB: db });
+  assert.equal(response.status, 410);
+  assert.match((await response.json()).error, /expired/i);
+  assert.ok(writes.some(x => x.sql.includes("status = 'expired'")));
 });
