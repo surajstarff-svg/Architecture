@@ -499,7 +499,7 @@ export default {
         let plan;
         try { plan = JSON.parse(planText); } catch { return json({ ok: false, error: "Arohi returned an invalid task plan. Please retry." }, 502, headers); }
         if (!Array.isArray(plan?.tasks) || plan.tasks.length < 2 || plan.tasks.length > 4) return json({ ok: false, error: "Arohi plan must contain between 2 and 4 subtasks." }, 502, headers);
-        const allowedDepartments = new Set(["social_media", "video", "research", "android", "general"]);
+        const allowedDepartments = new Set(["social_media", "video", "research", "android", "general", ...availableDepartments.map(value => String(value || "general").toLowerCase())]);
         const planned = plan.tasks.map(item => ({
           title: typeof item?.title === "string" ? item.title.trim().slice(0, 120) : "",
           details: typeof item?.details === "string" ? item.details.trim().slice(0, 1000) : "",
