@@ -334,7 +334,6 @@ export default {
         const limits = (() => { try { return JSON.parse(delegationGrant.limits_json || "{}"); } catch { return {}; } })();
         const dailyLimit = Math.max(1, Math.min(500, Number(limits.daily_task_limit) || 50));
         const dailyCount = await env.DB.prepare("SELECT COUNT(*) AS total FROM arohi_tasks WHERE owner_id = ? AND created_at >= date('now')").bind(ownerId).first();
-        if (Number(dailyCount?.total || 0) + 4 > dailyLimit) return json({ ok: false, error: "आज की CEO-approved task limit में 4 नए subtask जोड़ने की जगह नहीं है।" }, 429, headers);
         const employees = await env.DB.prepare("SELECT employee_id, display_name, department FROM arohi_employees WHERE owner_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 50").bind(ownerId).all();
         const employeeList = employees.results || [];
         const availableDepartments = [...new Set(employeeList.map(x => String(x.department || "general").slice(0, 60)))];
@@ -374,16 +373,20 @@ export default {
         let plan;
         try { plan = JSON.parse(planText); } catch { return json({ ok: false, error: "Arohi returned an invalid task plan. Please retry." }, 502, headers); }
         if (!Array.isArray(plan?.tasks) || plan.tasks.length < 2 || plan.tasks.length > 4) return json({ ok: false, error: "Arohi plan must contain between 2 and 4 subtasks." }, 502, headers);
+        const planned = plan.tasks.map(item => ({
+          title: typeof item?.title === "string" ? item.title.trim().slice(0, 120) : "",
+          details: typeof item?.details === "string" ? item.details.trim().slice(0, 1000) : "",
+          department: typeof item?.department === "string" ? item.department.trim().slice(0, 60) : "general"
+        }));
+        if (planned.some(item => !item.title || item.title.length + item.details.length > 1160)) return json({ ok: false, error: "Arohi plan contained an invalid subtask. No task was queued." }, 502, headers);
+        if (Number(dailyCount?.total || 0) + planned.length > dailyLimit) return json({ ok: false, error: "आज की CEO-approved task limit में इतने नए subtask जोड़ने की जगह नहीं है।" }, 429, headers);
         const created = [];
-        for (const item of plan.tasks) {
-          const title = typeof item?.title === "string" ? item.title.trim().slice(0, 120) : "";
-          const details = typeof item?.details === "string" ? item.details.trim().slice(0, 1000) : "";
-          const department = typeof item?.department === "string" ? item.department.trim().slice(0, 60) : "general";
-          if (!title || title.length + details.length > 1160) return json({ ok: false, error: "Arohi plan contained an invalid subtask. No task was queued." }, 502, headers);
+        for (const item of planned) {
+          const department = availableDepartments.find(x => x.toLowerCase() === item.department.toLowerCase()) || "general";
           const employee = employeeList.find(x => String(x.department || "general").toLowerCase() === department.toLowerCase());
           const taskId = "task_" + randomToken(12);
-          await env.DB.prepare("INSERT INTO arohi_tasks (task_id, owner_id, employee_id, title, details) VALUES (?, ?, ?, ?, ?)").bind(taskId, ownerId, employee?.employee_id || null, title, details).run();
-          created.push({ task_id: taskId, employee_id: employee?.employee_id || null, employee_name: employee?.display_name || "Arohi General Employee", department, title, details, status: "queued" });
+          await env.DB.prepare("INSERT INTO arohi_tasks (task_id, owner_id, employee_id, title, details) VALUES (?, ?, ?, ?, ?)").bind(taskId, ownerId, employee?.employee_id || null, item.title, item.details).run();
+          created.push({ task_id: taskId, employee_id: employee?.employee_id || null, employee_name: employee?.display_name || "Arohi General Employee", department, title: item.title, details: item.details, status: "queued" });
         }
         await env.DB.prepare("INSERT INTO arohi_audit_log (audit_id, owner_id, actor_id, event_type, detail) VALUES (?, ?, ?, 'manager.plan_created', ?)").bind(randomToken(12), ownerId, ownerId, "Arohi created " + created.length + " subtasks for: " + goal.slice(0, 120)).run();
         return json({ ok: true, goal, tasks: created, execution: "manager_delegated_subtasks_queued_not_executed", message: "आरोही ने काम बाँट दिया है। कर्मचारी टास्क कतार में हैं; उन्हें चलाने और परिणाम जाँचने के लिए अलग execution आवश्यक है।" }, 201, headers);
