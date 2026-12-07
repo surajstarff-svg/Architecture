@@ -251,7 +251,7 @@ export default {
       }
       if (url.pathname === "/api/admin/permissions" && request.method === "GET") {
         const rows = await env.DB.prepare("SELECT grant_id, permission_key, scope, limits_json, created_at, expires_at, revoked_at FROM arohi_permission_grants ORDER BY created_at DESC LIMIT 100").all();
-        return json({ ok: true, grants: rows.results || [], permanentAuthorizationReady: (rows.results || []).some(x => !x.revoked_at && !x.expires_at) }, 200, headers);
+        return json({ ok: true, grants: rows.results || [], permanentAuthorizationReady: ["ai_text_tasks", "employee_delegation"].every(key => (rows.results || []).some(x => x.permission_key === key && !x.revoked_at && !x.expires_at)) }, 200, headers);
       }
       if (url.pathname === "/api/admin/permissions" && request.method === "POST") {
         const body = await readJson(request, 2000);
@@ -335,6 +335,7 @@ export default {
         if (emergency?.enabled) return json({ ok: false, error: "CEO Emergency Stop is active. No new AI task can start." }, 423, headers);
         const grant = await env.DB.prepare("SELECT grant_id, limits_json FROM arohi_permission_grants WHERE permission_key = 'ai_text_tasks' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1").first();
         if (!grant) return json({ ok: false, error: "CEO has not activated the permanent AI text-task permission yet." }, 403, headers);
+        const aiLimits = (() => { try { return JSON.parse(grant.limits_json || "{}"); } catch { return {}; } })();
         if (!geminiApiKey) return json({ ok: false, error: "AI service is not configured." }, 503, headers);
 
         const task = await env.DB.prepare(
@@ -343,6 +344,11 @@ export default {
         if (!task) {
           const existing = await env.DB.prepare("SELECT status FROM arohi_tasks WHERE task_id = ? AND owner_id = ?").bind(taskId, ownerId).first();
           return json({ ok: false, error: existing ? "Task is not queued and cannot be started twice." : "Task not found for this account." }, existing ? 409 : 404, headers);
+        }
+        const maxTaskChars = Math.max(500, Math.min(10000, Number(aiLimits.max_task_chars) || 4160));
+        if ((task.title || "").length + (task.details || "").length > maxTaskChars) {
+          await env.DB.prepare("UPDATE arohi_tasks SET status = 'queued', execution_error = 'Task exceeds the CEO-approved text limit.', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE task_id = ? AND owner_id = ?").bind(taskId, ownerId).run();
+          return json({ ok: false, error: "Task is longer than the CEO-approved limit." }, 413, headers);
         }
         if (task.employee_id) {
           const employee = await env.DB.prepare("SELECT display_name, department FROM arohi_employees WHERE employee_id = ? AND owner_id = ? AND status = 'active'").bind(task.employee_id, ownerId).first();
@@ -371,7 +377,7 @@ export default {
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
             {
               method: "POST",
-              headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
+              headers: { "Content-Type": "application/json", "x-goog-api-key": geminiApiKey },
               body: JSON.stringify({
                 systemInstruction: { parts: [{ text: prompt }] },
                 contents: [{ role: "user", parts: [{ text: "Employee: " + (task.employee_name || "Arohi General Employee") + "\nDepartment: " + (task.employee_department || "general") + "\nTask: " + task.title + "\nDetails: " + task.details }] }],
@@ -409,13 +415,19 @@ export default {
       if (url.pathname === "/api/tasks" && request.method === "POST") {
         const emergency = await env.DB.prepare("SELECT enabled FROM arohi_feature_flags WHERE feature_key = 'emergency_stop' LIMIT 1").first();
         if (emergency?.enabled) return json({ ok: false, error: "CEO Emergency Stop is active. New tasks cannot be queued." }, 423, headers);
-        const grant = await env.DB.prepare("SELECT grant_id FROM arohi_permission_grants WHERE permission_key = 'employee_delegation' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1").first();
+        const grant = await env.DB.prepare("SELECT grant_id, limits_json FROM arohi_permission_grants WHERE permission_key = 'employee_delegation' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1").first();
         if (!grant) return json({ ok: false, error: "CEO has not activated the permanent employee-delegation permission yet." }, 403, headers);
+        const delegationLimits = (() => { try { return JSON.parse(grant.limits_json || "{}"); } catch { return {}; } })();
         const body = await readJson(request, 5000);
         const title = typeof body?.title === "string" ? body.title.trim().slice(0, 160) : "";
         const details = typeof body?.details === "string" ? body.details.trim().slice(0, 4000) : "";
         const employeeId = typeof body?.employeeId === "string" ? body.employeeId : null;
         if (!title) return json({ ok: false, error: "Task title is required." }, 400, headers);
+        const maxTaskChars = Math.max(500, Math.min(10000, Number(delegationLimits.max_task_chars) || 4160));
+        if (title.length + details.length > maxTaskChars) return json({ ok: false, error: "Task is longer than the CEO-approved limit." }, 413, headers);
+        const dailyLimit = Math.max(1, Math.min(500, Number(delegationLimits.daily_task_limit) || 50));
+        const dailyCount = await env.DB.prepare("SELECT COUNT(*) AS total FROM arohi_tasks WHERE owner_id = ? AND created_at >= date('now')").bind(ownerId).first();
+        if (Number(dailyCount?.total || 0) >= dailyLimit) return json({ ok: false, error: "This account has reached the CEO-approved daily task limit." }, 429, headers);
         if (employeeId) {
           const employee = await env.DB.prepare("SELECT employee_id FROM arohi_employees WHERE employee_id = ? AND owner_id = ? AND status = 'active'").bind(employeeId, ownerId).first();
           if (!employee) return json({ ok: false, error: "Employee does not belong to this account or is paused." }, 403, headers);
@@ -662,7 +674,7 @@ export default {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "x-goog-api-key": env.GEMINI_API_KEY
+            "x-goog-api-key": geminiApiKey
           },
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: AROHI_SYSTEM_INSTRUCTION + memoryContext }] },
