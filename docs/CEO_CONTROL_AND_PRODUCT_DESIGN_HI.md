@@ -116,17 +116,19 @@ API के हर executor में सर्वर-साइड जाँच �
 - CEO-only global approvals: दूसरे अकाउंट के संवेदनशील अनुरोध CEO review सूची में आते हैं; invited user स्वयं निर्णय नहीं कर सकता।
 - स्थायी सीमित CEO permission grants का D1 डेटाबेस, एक बार सक्रिय करने और revoke करने के API; AI text task और employee delegation के लिए दैनिक सीमा तथा task length सीमा।
 - सर्वर-स्तरीय Emergency Stop: chat/new task start रोकना, queued/in-progress task cancel करना और pending approvals expire करना।
-- CEO Dashboard के लिए users, employees, active tasks और pending approvals के summary metrics।
-- वेबसाइट पर CEO Emergency Stop और Permanent Permission Center UI।
-- Android Owner Security panel को server-side CEO verification, global Emergency Stop, permission activation और overview metrics से जोड़ना।
+- CEO Dashboard के लिए users, employees, active tasks और pending approvals के summary metrics; कंपनी-स्तरीय Audit History endpoint और वेबसाइट UI।
+- वेबसाइट पर CEO Emergency Stop, Permanent Permission Center, global approval review और Arohi Manager planning/run controls।
+- Android Owner Security panel को server-side CEO verification, global Emergency Stop, permission activation और overview metrics से जोड़ना; Android team/task menus Cloud Workspace खोलते हैं।
+- Arohi Manager 2–4 text-only subtasks बनाकर उन्हें उपलब्ध कर्मचारियों को assign करता है; प्रत्येक subtask Gemini से चलता है और अंत में Arohi संयुक्त परिणाम की समीक्षा करती है। यह Worker tests और deployment में सत्यापित है।
 - सीमित opt-in Accessibility scaffold; यह अभी स्क्रीन टेक्स्ट नहीं पढ़ता और ऐप में क्लिक/पोस्ट/मैसेज नहीं करता।
 
 **अभी बाकी / अलग से पूरा करना होगा:**
 - वास्तविक बाहरी ऐप कार्रवाई चलाने वाला सुरक्षित executor (अभी approval केवल रिकॉर्ड होता है; कोई बाहरी कार्रवाई नहीं चलती)।
 - सटीक action parameters/hash/expiry से जुड़ी one-time approval consumption और executor enforcement।
-- पूर्ण Arohi Manager orchestration: कई AI कर्मचारियों में वास्तविक delegation, परिणामों की तुलना/समीक्षा और सुधार चक्र। मौजूदा Gemini task runner एक समय में एक bounded text task चलाता है।
-- CEO के लिए अधिक विस्तृत user/device controls, audit history UI और Android में पूर्ण employee/task workspace।
-- Android build और वेबसाइट की नवीनतम जाँच पूरी होने का प्रमाण; APK डाउनलोड अभी नहीं करना है।
+- असली बाहरी ऐप कार्रवाई चलाने वाला सुरक्षित executor और approved action को exact parameters के साथ एक बार consume करने का workflow। अभी CEO मंजूरी केवल रिकॉर्ड होती है; कोई बाहरी कार्रवाई नहीं चलती।
+- कर्मचारी के असफल subtask को उसी batch में सुरक्षित रूप से retry करने और समीक्षा दोबारा चलाने का विकल्प।
+- Android में पूर्ण native employee/task workspace; फिलहाल ऐप Cloud Workspace खोलता है।
+- नवीनतम Android build और वेबसाइट deployment की अंतिम workflow पुष्टि; APK डाउनलोड अभी नहीं करना है।
 
 स्थायी अनुमति का दायरा सीमित है: डिफ़ॉल्ट रूप से प्रति अकाउंट प्रतिदिन अधिकतम 50 टास्क और कुल शीर्षक+विवरण 4,160 अक्षर। बाहरी पोस्ट, संदेश, खरीदारी, डिलीट, सेटिंग बदलाव या दूसरे यूज़र के निजी डेटा को स्थायी अनुमति में शामिल नहीं किया गया है।
 
