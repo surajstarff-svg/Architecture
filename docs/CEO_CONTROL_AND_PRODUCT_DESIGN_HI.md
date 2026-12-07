@@ -114,7 +114,7 @@ API के हर executor में सर्वर-साइड जाँच �
 - वेबसाइट अकाउंट/निमंत्रण, अलग यूज़र टोकन और tenant-सीमित कर्मचारी/टास्क/मंजूरी रिकॉर्ड।
 - सीमित Gemini-आधारित टेक्स्ट टास्क; Gemini server key के लिए `GEMINI_API_KEY` और `GEMINI_KEY` दोनों binding नामों का सुरक्षित fallback।
 - CEO-only global approvals: दूसरे अकाउंट के संवेदनशील अनुरोध CEO review सूची में आते हैं; invited user स्वयं निर्णय नहीं कर सकता।
-- स्थायी सीमित CEO permission grants का D1 डेटाबेस, एक बार सक्रिय करने और revoke करने के API; AI text task और employee delegation के लिए दैनिक सीमा तथा task length सीमा।
+- स्थायी सीमित CEO permission grants का D1 डेटाबेस; CEO द्वारा स्वीकृत विकल्प A के अनुसार migration में bounded AI text-task और employee-delegation grants seed किए गए हैं, इसलिए हर task पर अनुमति नहीं माँगी जाती। CEO उन्हें वेबसाइट से revoke कर सकता है।
 - सर्वर-स्तरीय Emergency Stop: chat/new task start रोकना, queued/in-progress task cancel करना और pending approvals expire करना।
 - CEO Dashboard के लिए users, employees, active tasks और pending approvals के summary metrics; कंपनी-स्तरीय Audit History endpoint और वेबसाइट UI।
 - वेबसाइट पर CEO Emergency Stop, Permanent Permission Center, global approval review और Arohi Manager planning/run controls।
@@ -130,7 +130,7 @@ API के हर executor में सर्वर-साइड जाँच �
 - Android में पूर्ण native employee/task workspace; फिलहाल ऐप Cloud Workspace खोलता है।
 - नवीनतम Android build और वेबसाइट deployment की अंतिम workflow पुष्टि; APK डाउनलोड अभी नहीं करना है।
 
-स्थायी अनुमति का दायरा सीमित है: डिफ़ॉल्ट रूप से प्रति अकाउंट प्रतिदिन अधिकतम 50 टास्क और कुल शीर्षक+विवरण 4,160 अक्षर। बाहरी पोस्ट, संदेश, खरीदारी, डिलीट, सेटिंग बदलाव या दूसरे यूज़र के निजी डेटा को स्थायी अनुमति में शामिल नहीं किया गया है।
+स्थायी अनुमति का दायरा सीमित है: प्रति अकाउंट प्रतिदिन अधिकतम 50 टास्क और कुल शीर्षक+विवरण 4,160 अक्षर। AI Employee Workspace आमंत्रित खातों के लिए सक्षम है। बाहरी पोस्ट, संदेश, खरीदारी, डिलीट, सेटिंग बदलाव या दूसरे यूज़र के निजी डेटा को स्थायी अनुमति में शामिल नहीं किया गया है।
 
 ## 10. निर्माण का क्रम
 
