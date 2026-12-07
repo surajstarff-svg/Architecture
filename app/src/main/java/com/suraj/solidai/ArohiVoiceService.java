@@ -3,6 +3,7 @@ package com.suraj.solidai;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
 import android.os.Build;
@@ -77,10 +78,21 @@ public class ArohiVoiceService extends Service implements TextToSpeech.OnInitLis
         Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
+        Intent stopIntent = new Intent(this, ArohiVoiceService.class);
+        stopIntent.setAction("stop");
+        PendingIntent stopPendingIntent = PendingIntent.getService(
+                this, 742, stopIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
         return builder.setContentTitle("Arohi सुन रही है")
-                .setContentText("‘आरोही’ बोलकर अपना कमांड दें। रोकने के लिए ऐप खोलें।")
+                .setContentText("‘आरोही’ बोलकर अपना कमांड दें।")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setOngoing(true)
+                .addAction(new Notification.Action.Builder(
+                        android.R.drawable.ic_media_pause,
+                        "सुनना बंद करें",
+                        stopPendingIntent
+                ).build())
                 .build();
     }
 
