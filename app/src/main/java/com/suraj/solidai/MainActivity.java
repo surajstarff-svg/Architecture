@@ -166,7 +166,7 @@ private Runnable timerRunnable;
                 + "• सभी भविष्य के AI Employees Owner की तय सीमाओं में रहेंगे।\\n"
                 + "• संवेदनशील बाहरी कार्रवाई के लिए हर बार आपकी स्पष्ट मंजूरी जरूरी होगी।\\n"
                 + "• कोई कर्मचारी अपनी अनुमति खुद नहीं बढ़ा सकेगा।\\n"
-                + "• Emergency Stop Arohi की वॉइस सेवा रोकता है।\\n\\n"
+                + "• Emergency Stop इस फोन की Arohi वॉइस सेवा रोकता है।\\n\\n"
                 + "ऐप-कंट्रोल कर्मचारी अभी लागू नहीं हैं; यह स्क्रीन उनकी सुरक्षा नीति का आधार है।";
         AlertDialog.Builder dialog = new AlertDialog.Builder(this)
                 .setTitle("👑 Owner Security Control")
@@ -179,12 +179,12 @@ private Runnable timerRunnable;
                 Toast.makeText(this, "Owner नियंत्रण से Arohi फिर चालू की गई।", Toast.LENGTH_LONG).show();
             });
         } else {
-            dialog.setPositiveButton("⛔ सभी गतिविधियाँ रोकें", (d, w) -> {
+            dialog.setPositiveButton("⛔ वॉइस सेवा रोकें", (d, w) -> {
                 prefs.edit().putBoolean("arohi_emergency_stop", true).apply();
                 stopService(new Intent(this, ArohiVoiceService.class));
                 wakeListening = false;
                 setVoiceStatus("Owner ने Emergency Stop सक्रिय किया है।");
-                Toast.makeText(this, "Emergency Stop सक्रिय — Arohi की वॉइस सेवा रोक दी गई।", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Emergency Stop सक्रिय — इस फोन की Arohi वॉइस सेवा रोक दी गई।", Toast.LENGTH_LONG).show();
             });
         }
         dialog.show();
