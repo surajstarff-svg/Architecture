@@ -92,6 +92,33 @@ async function readBodyWithLimit(request, maxBytes) {
   return new TextDecoder().decode(bytes);
 }
 
+async function sha256Hex(value) {
+  const bytes = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+}
+
+function randomToken(bytes = 32) {
+  const data = new Uint8Array(bytes);
+  crypto.getRandomValues(data);
+  return Array.from(data, b => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function readJson(request, limit = 12000) {
+  const raw = await readBodyWithLimit(request, limit);
+  try { return JSON.parse(raw); } catch { return null; }
+}
+
+async function authenticateDevice(request, env) {
+  const header = request.headers.get("Authorization") || "";
+  const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  if (!token || !env.DB) return null;
+  const tokenHash = await sha256Hex(token);
+  return await env.DB.prepare(
+    "SELECT id, owner_id FROM arohi_devices WHERE token_hash = ? AND revoked_at IS NULL LIMIT 1"
+  ).bind(tokenHash).first();
+}
+
 export default {
   async fetch(request, env) {
     const headers = corsHeaders(request);
@@ -103,6 +130,67 @@ export default {
 
     if (url.pathname === "/health" && request.method === "GET") {
       return json({ ok: true, service: "arohi-ai-api", aiConfigured: Boolean(env.GEMINI_API_KEY), model: "gemini-3.5-flash-lite" }, 200, headers);
+    }
+
+
+    if (url.pathname === "/api/pair" && request.method === "POST") {
+      if (!env.DB || !env.AROHI_PAIRING_CODE) {
+        return json({ ok: false, error: "Secure pairing is not configured yet." }, 503, headers);
+      }
+      const body = await readJson(request, 3000);
+      const supplied = typeof body?.pairingCode === "string" ? body.pairingCode.trim() : "";
+      if (!supplied || supplied.length > 200 || supplied !== env.AROHI_PAIRING_CODE) {
+        return json({ ok: false, error: "Pairing code is invalid." }, 401, headers);
+      }
+      const consumed = await env.DB.prepare(
+        "UPDATE arohi_pairing_state SET consumed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = 1 AND consumed_at IS NULL RETURNING id"
+      ).first();
+      if (!consumed) {
+        return json({ ok: false, error: "Initial pairing code has already been used. Pair a new device from an authenticated device." }, 409, headers);
+      }
+      const token = randomToken(32);
+      const deviceId = randomToken(16);
+      const deviceName = typeof body?.deviceName === "string" ? body.deviceName.trim().slice(0, 80) : "Arohi device";
+      await env.DB.prepare(
+        "INSERT INTO arohi_devices (id, owner_id, token_hash, device_name) VALUES (?, 'primary-owner', ?, ?)"
+      ).bind(deviceId, await sha256Hex(token), deviceName || "Arohi device").run();
+      return json({ ok: true, token, deviceId, message: "Device paired. Store this token securely; it will not be shown again." }, 200, headers);
+    }
+
+    if (url.pathname === "/api/memory" && (request.method === "GET" || request.method === "POST" || request.method === "DELETE")) {
+      if (!env.DB) return json({ ok: false, error: "Memory database is unavailable." }, 503, headers);
+      const device = await authenticateDevice(request, env);
+      if (!device) return json({ ok: false, error: "Device is not paired or its access was revoked." }, 401, headers);
+
+      if (request.method === "GET") {
+        const rows = await env.DB.prepare(
+          "SELECT id, content, category, created_at, updated_at FROM arohi_memory WHERE owner_id = ? ORDER BY updated_at DESC LIMIT 100"
+        ).bind(device.owner_id).all();
+        return json({ ok: true, memories: rows.results || [] }, 200, headers);
+      }
+
+      const body = await readJson(request, 6000);
+      if (!body) return json({ ok: false, error: "Invalid JSON request." }, 400, headers);
+
+      if (request.method === "POST") {
+        const content = typeof body.content === "string" ? body.content.trim() : "";
+        const category = typeof body.category === "string" ? body.category.trim().slice(0, 40) : "general";
+        if (!content || content.length > 2000) return json({ ok: false, error: "Memory content must be 1–2000 characters." }, 400, headers);
+        const id = randomToken(16);
+        await env.DB.prepare(
+          "INSERT INTO arohi_memory (id, owner_id, content, category) VALUES (?, ?, ?, ?)"
+        ).bind(id, device.owner_id, content, category || "general").run();
+        return json({ ok: true, id }, 201, headers);
+      }
+
+      const id = typeof body.id === "string" ? body.id : "";
+      if (!id) return json({ ok: false, error: "Memory id is required." }, 400, headers);
+      await env.DB.prepare("DELETE FROM arohi_memory WHERE id = ? AND owner_id = ?").bind(id, device.owner_id).run();
+      return json({ ok: true }, 200, headers);
+    }
+
+    if (url.pathname === "/api/pair" || url.pathname === "/api/memory") {
+      return json({ ok: false, error: "Method not allowed" }, 405, headers);
     }
 
     if (url.pathname !== "/api/chat") {
