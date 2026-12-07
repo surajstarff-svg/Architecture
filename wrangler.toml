@@ -5,3 +5,9 @@ workers_dev = true
 
 [vars]
 GEMINI_MODEL = "gemini-3.5-flash-lite"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "arohi-memory"
+database_id = "7710241f-8dbb-44b2-a33e-49897e3f7b86"
+migrations_dir = "worker/migrations"
