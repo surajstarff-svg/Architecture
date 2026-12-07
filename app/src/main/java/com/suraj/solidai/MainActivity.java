@@ -198,36 +198,143 @@ private Runnable timerRunnable;
                 .show();
     }
 
-    private void showOwnerSecurityControl() {
-        boolean stopped = prefs.getBoolean("arohi_emergency_stop", false);
-        String state = stopped ? "EMERGENCY STOP सक्रिय है" : "सामान्य स्थिति";
-        String message = "अंतिम अधिकार: Owner / CEO (आप)\\n"
-                + "सुरक्षा स्थिति: " + state + "\\n\\n"
-                + "• सभी भविष्य के AI Employees Owner की तय सीमाओं में रहेंगे।\\n"
-                + "• संवेदनशील बाहरी कार्रवाई के लिए हर बार आपकी स्पष्ट मंजूरी जरूरी होगी।\\n"
-                + "• कोई कर्मचारी अपनी अनुमति खुद नहीं बढ़ा सकेगा।\\n"
-                + "• Emergency Stop इस फोन की Arohi वॉइस सेवा रोकता है।\\n\\n"
-                + "ऐप-कंट्रोल कर्मचारी अभी लागू नहीं हैं; यह स्क्रीन उनकी सुरक्षा नीति का आधार है।";
-        AlertDialog.Builder dialog = new AlertDialog.Builder(this)
-                .setTitle("👑 Owner Security Control")
-                .setMessage(message)
-                .setNegativeButton("बंद करें", null);
-        if (stopped) {
-            dialog.setPositiveButton("Arohi फिर चालू करें", (d, w) -> {
-                prefs.edit().putBoolean("arohi_emergency_stop", false).apply();
-                requestNotificationPermissionThenStart();
-                Toast.makeText(this, "Owner नियंत्रण से Arohi फिर चालू की गई।", Toast.LENGTH_LONG).show();
-            });
-        } else {
-            dialog.setPositiveButton("⛔ वॉइस सेवा रोकें", (d, w) -> {
-                prefs.edit().putBoolean("arohi_emergency_stop", true).apply();
-                stopService(new Intent(this, ArohiVoiceService.class));
-                wakeListening = false;
-                setVoiceStatus("Owner ने Emergency Stop सक्रिय किया है।");
-                Toast.makeText(this, "Emergency Stop सक्रिय — इस फोन की Arohi वॉइस सेवा रोक दी गई।", Toast.LENGTH_LONG).show();
-            });
+    private JSONObject ownerApiRequest(String path, String method, JSONObject body) throws Exception {
+        HttpURLConnection connection = null;
+        try {
+            URL url = new URL("https://solid-ai-api.surajstarff.workers.dev" + path);
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setRequestMethod(method);
+            connection.setConnectTimeout(12000);
+            connection.setReadTimeout(15000);
+            connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            String token = prefs.getString("device_token", "");
+            if (token.isEmpty()) throw new Exception("पहले वेबसाइट से अपना Owner Android Token जोड़ें।");
+            connection.setRequestProperty("Authorization", "Bearer " + token);
+            if (body != null) {
+                connection.setDoOutput(true);
+                byte[] bytes = body.toString().getBytes("UTF-8");
+                try (OutputStream output = connection.getOutputStream()) {
+                    output.write(bytes);
+                    output.flush();
+                }
+            }
+            int code = connection.getResponseCode();
+            InputStream stream = code >= 200 && code < 300 ? connection.getInputStream() : connection.getErrorStream();
+            if (stream == null) throw new Exception("सर्वर से जवाब नहीं मिला।");
+            StringBuilder raw = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, "UTF-8"))) {
+                String line;
+                while ((line = reader.readLine()) != null) raw.append(line);
+            }
+            JSONObject result = new JSONObject(raw.toString());
+            if (code < 200 || code >= 300 || !result.optBoolean("ok", false)) {
+                throw new Exception(result.optString("error", "Owner API अनुरोध पूरा नहीं हुआ।"));
+            }
+            return result;
+        } finally {
+            if (connection != null) connection.disconnect();
         }
-        dialog.show();
+    }
+
+    private void updateRemoteEmergencyStop(boolean enabled) {
+        networkExecutor.execute(() -> {
+            try {
+                JSONObject body = new JSONObject().put("enabled", enabled);
+                ownerApiRequest("/api/admin/emergency-stop", "POST", body);
+                prefs.edit().putBoolean("arohi_emergency_stop", enabled).apply();
+                mainHandler.post(() -> {
+                    if (enabled) {
+                        stopService(new Intent(this, ArohiVoiceService.class));
+                        wakeListening = false;
+                        setVoiceStatus("CEO ने पूरी कंपनी का Emergency Stop सक्रिय किया है।");
+                        Toast.makeText(this, "सभी AI अनुरोध और टास्क रोक दिए गए।", Toast.LENGTH_LONG).show();
+                    } else {
+                        requestNotificationPermissionThenStart();
+                        Toast.makeText(this, "CEO नियंत्रण से सिस्टम फिर चालू किया गया।", Toast.LENGTH_LONG).show();
+                    }
+                });
+            } catch (Exception e) {
+                mainHandler.post(() -> Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        });
+    }
+
+    private void activatePermanentPermissions() {
+        networkExecutor.execute(() -> {
+            try {
+                JSONObject body = new JSONObject().put("action", "activate_defaults");
+                ownerApiRequest("/api/admin/permissions", "POST", body);
+                mainHandler.post(() -> {
+                    Toast.makeText(this, "सीमित स्थायी CEO अनुमतियाँ सक्रिय हो गईं।", Toast.LENGTH_LONG).show();
+                    showOwnerSecurityControl();
+                });
+            } catch (Exception e) {
+                mainHandler.post(() -> Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        });
+    }
+
+    private void showOwnerSecurityControl() {
+        String token = prefs.getString("device_token", "");
+        if (token.isEmpty()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("CEO अकाउंट जोड़ें")
+                    .setMessage("पहले वेबसाइट पर अपने CEO अकाउंट से Android Token बनाएँ और यहाँ जोड़ें। बिना सत्यापित Owner Token के कंपनी नियंत्रण नहीं खुलेंगे।")
+                    .setPositiveButton("Token जोड़ें", (d, w) -> showDevicePairingDialog())
+                    .setNegativeButton("बंद करें", null)
+                    .show();
+            return;
+        }
+        Toast.makeText(this, "CEO नियंत्रण की सुरक्षित स्थिति जाँची जा रही है…", Toast.LENGTH_SHORT).show();
+        networkExecutor.execute(() -> {
+            try {
+                JSONObject session = ownerApiRequest("/api/session", "GET", null);
+                if (!session.optBoolean("isAdmin", false)) {
+                    throw new Exception("यह अकाउंट कंपनी का CEO अकाउंट नहीं है।");
+                }
+                JSONObject stop = ownerApiRequest("/api/admin/emergency-stop", "GET", null);
+                JSONObject permissions = ownerApiRequest("/api/admin/permissions", "GET", null);
+                JSONObject overview = ownerApiRequest("/api/admin/overview", "GET", null);
+                mainHandler.post(() -> {
+                    boolean stopped = stop.optBoolean("emergencyStop", false);
+                    boolean ready = permissions.optBoolean("permanentAuthorizationReady", false);
+                    JSONObject stats = overview.optJSONObject("stats");
+                    String summary = "👑 CEO / मुख्य मालिक — सत्यापित\\n"
+                            + "यूज़र: " + (stats == null ? 0 : stats.optInt("users")) + "  •  AI कर्मचारी: " + (stats == null ? 0 : stats.optInt("employees")) + "\\n"
+                            + "चल रहे टास्क: " + (stats == null ? 0 : stats.optInt("activeTasks")) + "  •  लंबित मंजूरी: " + (stats == null ? 0 : stats.optInt("pendingApprovals")) + "\\n\\n"
+                            + "कंपनी सुरक्षा: " + (stopped ? "Emergency Stop सक्रिय" : "सामान्य स्थिति") + "\\n"
+                            + "स्थायी सीमित अनुमतियाँ: " + (ready ? "सक्रिय" : "अभी सेट नहीं") + "\\n\\n"
+                            + "स्थायी अनुमति में केवल सीमित AI टेक्स्ट टास्क और कर्मचारी डेलीगेशन शामिल हैं। बाहरी पोस्ट, संदेश, खरीदारी, डिलीट या दूसरे यूज़र का निजी डेटा शामिल नहीं है।";
+                    AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                            .setTitle("👑 CEO डैशबोर्ड और सुरक्षा")
+                            .setMessage(summary)
+                            .setNegativeButton("बंद करें", null);
+                    dialog.setPositiveButton(stopped ? "कंपनी फिर चालू करें" : "पूरी कंपनी रोकें", (d, w) -> updateRemoteEmergencyStop(!stopped));
+                    if (!ready) {
+                        dialog.setNeutralButton("स्थायी अनुमतियाँ सक्रिय करें", (d, w) -> activatePermanentPermissions());
+                    } else {
+                        dialog.setNeutralButton("अनुमति विवरण", (d, w) -> {
+                            StringBuilder details = new StringBuilder("CEO की स्थायी अनुमति सूची\\n\\n");
+                            JSONArray grants = permissions.optJSONArray("grants");
+                            if (grants != null) {
+                                for (int i = 0; i < grants.length(); i++) {
+                                    JSONObject grant = grants.optJSONObject(i);
+                                    if (grant != null) details.append("• ").append(grant.optString("permission_key")).append(grant.isNull("revoked_at") ? " — सक्रिय" : " — बंद").append("\\n");
+                                }
+                            }
+                            details.append("\\nकिसी अनुमति को बंद या बदलने के लिए वेबसाइट का CEO Permission Center खोलें।");
+                            new AlertDialog.Builder(this).setTitle("स्थायी अनुमतियाँ").setMessage(details.toString()).setPositiveButton("ठीक है", null).show();
+                        });
+                    }
+                    dialog.show();
+                });
+            } catch (Exception e) {
+                mainHandler.post(() -> new AlertDialog.Builder(this)
+                        .setTitle("CEO सत्यापन उपलब्ध नहीं")
+                        .setMessage(e.getMessage() + "\\n\\nइंटरनेट और Owner Android Token जाँचें।")
+                        .setPositiveButton("ठीक है", null).show());
+            }
+        });
     }
 
     private void showVoiceSettings() {
