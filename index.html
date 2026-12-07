@@ -114,6 +114,9 @@ button:active{transform:scale(.97)}
  <input id="pair_code" type="password" autocomplete="off" placeholder="Owner pairing code">
  <button id="pair_device" type="button">इस डिवाइस को Owner से जोड़ें</button>
  <small id="pair_status">Pairing code Cloudflare में सुरक्षित रूप से सत्यापित होगा। सफल होने पर इस वेबसाइट को Shared Memory की अनुमति मिलेगी।</small>
+ <button id="create_android_token" type="button">Android डिवाइस के लिए सुरक्षित Token बनाएँ</button>
+ <input id="android_token_output" type="password" readonly autocomplete="off" placeholder="नया Android Token यहाँ दिखेगा">
+ <small id="android_token_status">Android Token केवल एक बार दिखेगा। इसे केवल अपने Arohi ऐप में दर्ज करें।</small>
 
  <label>ElevenLabs API Key (केवल इस टैब के लिए, वैकल्पिक)</label>
  <input id="s_el" type="password" autocomplete="off" placeholder="इस टैब में अस्थायी API Key">
@@ -193,6 +196,29 @@ function deviceAuthHeaders(){
  const token = localStorage.getItem("arohi_device_token") || "";
  return token ? {"Authorization":"Bearer " + token} : {};
 }
+$("create_android_token").onclick = async ()=>{
+ const token = localStorage.getItem("arohi_device_token") || "";
+ if(!token){ $("android_token_status").textContent = "पहले वेबसाइट को Owner Pairing से जोड़ें।"; return; }
+ $("create_android_token").disabled = true;
+ $("android_token_status").textContent = "Android डिवाइस के लिए Token बनाया जा रहा है...";
+ try{
+  const response = await fetch(AROHI_API + "/api/devices",{
+   method:"POST",
+   headers:{"Content-Type":"application/json",...deviceAuthHeaders()},
+   body:JSON.stringify({deviceName:"Arohi Android"})
+  });
+  const data = await response.json();
+  if(!response.ok || !data.ok) throw new Error(data.error || "Token नहीं बन पाया");
+  $("android_token_output").value = data.token;
+  $("android_token_output").type = "text";
+  $("android_token_status").textContent = "Token तैयार है। इसे केवल अपने Android ऐप में दर्ज करें; दोबारा नहीं दिखाया जाएगा।";
+ }catch(error){
+  $("android_token_status").textContent = "Token नहीं बना: " + (error.message || "कनेक्शन समस्या");
+ }finally{
+  $("create_android_token").disabled = false;
+ }
+};
+
 $("pair_device").onclick = async ()=>{
  const pairingCode = $("pair_code").value.trim();
  if(!pairingCode){ $("pair_status").textContent = "पहले Owner pairing code दर्ज करें।"; return; }
