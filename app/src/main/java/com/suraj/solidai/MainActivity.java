@@ -258,7 +258,7 @@ private Runnable timerRunnable;
                     ? new int[]{Color.rgb(24, 112, 190), Color.rgb(48, 75, 180), Color.rgb(112, 55, 165)}
                     : new int[]{Color.rgb(25, 57, 104), Color.rgb(39, 48, 103), Color.rgb(76, 43, 120)});
         premium.setCornerRadius(dp(18));
-        premium.setStroke(dp(1), primary ? Color.rgb(125, 224, 255) : Color.rgb(112, 163, 235));
+        premium.setStroke(dp(1), primary ? Color.rgb(157, 239, 255) : Color.rgb(139, 170, 255));
         button.setBackground(premium);
         button.setElevation(dp(7));
         button.setPadding(dp(10), dp(5), dp(10), dp(5));
@@ -275,7 +275,7 @@ private Runnable timerRunnable;
                 input.setHintTextColor(Color.rgb(110,120,150));
             }
             if (chatCard != null) chatCard.setBackground(rounded(Color.rgb(255,255,255), Color.rgb(205,216,245)));
-            if (themeButton != null) themeButton.setText("🌙 Dark");
+            if (themeButton != null) themeButton.setText("⚙");
         } else {
             rootLayout.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
                     new int[]{Color.rgb(7,11,25), Color.rgb(17,27,58), Color.rgb(37,22,67)}));
@@ -285,7 +285,7 @@ private Runnable timerRunnable;
                 input.setHintTextColor(Color.GRAY);
             }
             if (chatCard != null) chatCard.setBackground(rounded(Color.rgb(18,27,52), Color.rgb(55,73,125)));
-            if (themeButton != null) themeButton.setText("☀️ Light");
+            if (themeButton != null) themeButton.setText("⚙");
         themeButton.setTextSize(getResources().getConfiguration().screenWidthDp < 360 ? 11 : 12);
         }
     }
