@@ -124,14 +124,14 @@ private Runnable timerRunnable;
         tokenInput.setHint("वेबसाइट से बनाया गया Android Token");
         tokenInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
         new AlertDialog.Builder(this)
-                .setTitle("Owner Device Pairing")
-                .setMessage("यह विकल्प केवल अपने Owner खाते के दूसरे निजी डिवाइस को जोड़ने के लिए है। सामान्य उपयोगकर्ता इसे खाली छोड़ सकते हैं। अपना Token किसी अन्य व्यक्ति को न दें—इससे आपकी साझा मेमोरी तक पहुँच मिल सकती है।")
+                .setTitle("Arohi अकाउंट डिवाइस जोड़ें")
+                .setMessage("यह Token वेबसाइट पर आपके अपने अकाउंट से बनाया जाता है। इसे केवल अपने फोन में डालें। इससे इसी अकाउंट की निजी क्लाउड मेमोरी जुड़ेगी; किसी दूसरे व्यक्ति का Token इस्तेमाल न करें।")
                 .setView(tokenInput)
                 .setPositiveButton("सुरक्षित रूप से जोड़ें", (dialog, which) -> {
                     String token = tokenInput.getText().toString().trim();
                     if (token.matches("[a-fA-F0-9]{64}")) {
                         prefs.edit().putString("device_token", token).apply();
-                        Toast.makeText(this, "यह डिवाइस Owner खाते से जुड़ गया।", Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, "यह डिवाइस आपके Arohi अकाउंट से जुड़ गया।", Toast.LENGTH_LONG).show();
                     } else {
                         Toast.makeText(this, "Token सही प्रारूप में नहीं है। Settings से दोबारा जोड़ें।", Toast.LENGTH_LONG).show();
                     }
