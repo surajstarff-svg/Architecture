@@ -815,6 +815,10 @@ test("Arohi Manager execution is blocked by CEO Emergency Stop before Gemini is 
           }
           if (sql.includes("feature_key = 'emergency_stop'")) return { enabled: 1 };
           return null;
+        },
+        async all() {
+          if (sql.includes("FROM arohi_feature_flags")) return { results: [{ feature_key: "employee_beta", enabled: 1 }] };
+          return { results: [] };
         }
       };
     }
