@@ -38,6 +38,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.Calendar;
 import java.util.Locale;
+import java.util.TimeZone;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -581,11 +582,19 @@ private Runnable timerRunnable;
     }
 
     private void showMemoryPanel() {
-        String[] options = new String[]{"सहेजी गई साझा मेमोरी खोलने के लिए वेबसाइट", "मेमोरी अनुमति बंद करें"};
-        new AlertDialog.Builder(this).setTitle("✧ मेमोरी और ज्ञान")
-                .setMessage("Arohi की साझा मेमोरी paired device token के माध्यम से Worker और D1 database में रहती है। केवल स्पष्ट निर्देश पर जानकारी सहेजें।")
-                .setPositiveButton("वेबसाइट खोलें", (d, w) -> openWeb("https://surajstarff-svg.github.io/Arohi/"))
-                .setNegativeButton("बंद करें", null).show();
+        boolean enabled = prefs.getBoolean("memory_enabled", false);
+        Button memoryButton = new Button(this);
+        memoryButton.setAllCaps(false);
+        memoryButton.setText(enabled ? "🧠 इस डिवाइस की मेमोरी: अनुमति चालू" : "🧠 इस डिवाइस की मेमोरी: अनुमति बंद");
+        memoryButton.setOnClickListener(v -> toggleMemory(memoryButton));
+
+        new AlertDialog.Builder(this)
+                .setTitle("✧ मेमोरी और ज्ञान")
+                .setMessage("यह स्विच केवल इस Android डिवाइस पर नाम और चुनी हुई जानकारी सेव करने की अनुमति नियंत्रित करता है। जानकारी तभी सेव होगी जब आप साफ तौर पर याद रखने को कहेंगे। वेबसाइट की साझा Cloud Memory अलग से अकाउंट के माध्यम से उपलब्ध है।")
+                .setView(memoryButton)
+                .setPositiveButton("साझा Cloud Memory खोलें", (d, w) -> openWeb("https://surajstarff-svg.github.io/Arohi/account.html"))
+                .setNegativeButton("बंद करें", null)
+                .show();
     }
 
     private interface EntryCallback { void onSave(String value); }
@@ -956,18 +965,26 @@ private Runnable timerRunnable;
 
     private String timeAnswer(String text) {
         String n = text.toLowerCase(Locale.ROOT).replace("़", "").trim();
+        TimeZone indiaTimeZone = TimeZone.getTimeZone("Asia/Kolkata");
+        Locale hindiIndia = new Locale("hi", "IN");
         if (n.matches(".*(कितने बजे|कितना बजा|कितना टाइम|टाइम क्या|समय क्या|अभी टाइम|अभी कितने बजे|समय|टाइम).*")) {
-            return "अभी समय है " + new SimpleDateFormat("hh:mm a", new Locale("hi", "IN")).format(new Date());
+            SimpleDateFormat timeFormat = new SimpleDateFormat("hh:mm a", hindiIndia);
+            timeFormat.setTimeZone(indiaTimeZone);
+            return "अभी समय है " + timeFormat.format(new Date());
         }
         if (n.matches(".*(तारीख|आज कौन सा दिन|आज कौनसा दिन|कौन सा वार).*")) {
-            return "आज " + new SimpleDateFormat("EEEE, d MMMM yyyy", new Locale("hi", "IN")).format(new Date()) + " है।";
+            SimpleDateFormat dateFormat = new SimpleDateFormat("EEEE, d MMMM yyyy", hindiIndia);
+            dateFormat.setTimeZone(indiaTimeZone);
+            return "आज " + dateFormat.format(new Date()) + " है।";
         }
         java.util.regex.Matcher future = java.util.regex.Pattern.compile("(\\d+)\\s*दिन(?:ों)?\\s*(?:के\\s*)?बाद").matcher(n);
         if (future.find()) {
             int days = Integer.parseInt(future.group(1));
-            Calendar date = Calendar.getInstance();
+            Calendar date = Calendar.getInstance(indiaTimeZone, hindiIndia);
             date.add(Calendar.DAY_OF_YEAR, days);
-            return days + " दिन बाद " + new SimpleDateFormat("EEEE, d MMMM yyyy", new Locale("hi", "IN")).format(date.getTime()) + " होगा।";
+            SimpleDateFormat dateFormat = new SimpleDateFormat("EEEE, d MMMM yyyy", hindiIndia);
+            dateFormat.setTimeZone(indiaTimeZone);
+            return days + " दिन बाद " + dateFormat.format(date.getTime()) + " होगा।";
         }
         return null;
     }
