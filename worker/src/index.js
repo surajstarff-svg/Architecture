@@ -102,7 +102,7 @@ export default {
     }
 
     if (url.pathname === "/health" && request.method === "GET") {
-      return json({ ok: true, service: "arohi-ai-api", aiConfigured: Boolean(env.GEMINI_API_KEY) }, 200, headers);
+      return json({ ok: true, service: "arohi-ai-api", aiConfigured: Boolean(env.GEMINI_API_KEY), model: "gemini-3.5-flash-lite" }, 200, headers);
     }
 
     if (url.pathname !== "/api/chat") {
@@ -159,9 +159,9 @@ export default {
       return json({ ok: false, error: "AI service is not configured" }, 503, headers);
     }
 
-    const model = typeof env.GEMINI_MODEL === "string" && env.GEMINI_MODEL.trim()
-      ? env.GEMINI_MODEL.trim()
-      : "gemini-3.5-flash-lite";
+    // Pin the verified low-latency model so an old optional environment
+    // override cannot silently keep the Worker on a slower model.
+    const model = "gemini-3.5-flash-lite";
     const contents = [
       ...normaliseHistory(body.history),
       { role: "user", parts: [{ text: message }] }
