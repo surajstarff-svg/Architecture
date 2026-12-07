@@ -252,14 +252,14 @@ export default {
 
 
     // Tenant-scoped employee profiles, work queue, approval records and audit trail.
-    if (["/api/employees", "/api/tasks", "/api/action-approvals", "/api/action-approvals/decision", "/api/audit"].includes(url.pathname)) {
+    if (["/api/employees", "/api/tasks", "/api/tasks/run", "/api/action-approvals", "/api/action-approvals/decision", "/api/audit"].includes(url.pathname)) {
       if (!env.DB) return json({ ok: false, error: "Workspace database is unavailable." }, 503, headers);
       const actor = await authenticateDevice(request, env);
       if (!actor) return json({ ok: false, error: "Sign-in required." }, 401, headers);
       const ownerId = actor.owner_id;
       const flags = await env.DB.prepare("SELECT feature_key, enabled FROM arohi_feature_flags").all();
       const policy = Object.fromEntries((flags.results || []).map(x => [x.feature_key, Boolean(x.enabled)]));
-      if (policy.employee_beta !== true && ["/api/employees", "/api/tasks"].includes(url.pathname)) {
+      if (policy.employee_beta !== true && ["/api/employees", "/api/tasks", "/api/tasks/run"].includes(url.pathname)) {
         return json({ ok: false, error: "AI employee workspace is not enabled by the Owner yet." }, 403, headers);
       }
       if (policy.app_control !== true && url.pathname.startsWith("/api/action-approvals")) {
