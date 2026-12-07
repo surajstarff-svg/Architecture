@@ -123,13 +123,14 @@ export default {
   async fetch(request, env) {
     const headers = corsHeaders(request);
     const url = new URL(request.url);
+    const geminiApiKey = env.GEMINI_API_KEY || env.GEMINI_KEY;
 
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers });
     }
 
     if (url.pathname === "/health" && request.method === "GET") {
-      return json({ ok: true, service: "arohi-ai-api", aiConfigured: Boolean(env.GEMINI_API_KEY), model: "gemini-3.5-flash-lite" }, 200, headers);
+      return json({ ok: true, service: "arohi-ai-api", aiConfigured: Boolean(geminiApiKey), model: "gemini-3.5-flash-lite" }, 200, headers);
     }
 
 
@@ -242,7 +243,38 @@ export default {
         if (typeof body?.enabled !== "boolean") return json({ ok: false, error: "A true/false emergency-stop state is required." }, 400, headers);
         await env.DB.prepare("INSERT INTO arohi_feature_flags (feature_key, enabled, updated_by) VALUES ('emergency_stop', ?, ?) ON CONFLICT(feature_key) DO UPDATE SET enabled = excluded.enabled, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), updated_by = excluded.updated_by").bind(body.enabled ? 1 : 0, admin.owner_id).run();
         await env.DB.prepare("INSERT INTO arohi_audit_log (audit_id, owner_id, actor_id, event_type, detail) VALUES (?, 'primary-owner', 'primary-owner', ?, ?)").bind(randomToken(12), body.enabled ? "company.emergency_stop.activated" : "company.emergency_stop.cleared", body.enabled ? "CEO activated global emergency stop" : "CEO cleared global emergency stop").run();
+        if (body.enabled) {
+          await env.DB.prepare("UPDATE arohi_tasks SET status = 'cancelled', execution_error = 'Cancelled by CEO Emergency Stop.', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE status IN ('queued','in_progress','waiting_approval')").run();
+          await env.DB.prepare("UPDATE arohi_action_approvals SET status = 'expired' WHERE status = 'pending'").run();
+        }
         return json({ ok: true, emergencyStop: body.enabled }, 200, headers);
+      }
+      if (url.pathname === "/api/admin/permissions" && request.method === "GET") {
+        const rows = await env.DB.prepare("SELECT grant_id, permission_key, scope, limits_json, created_at, expires_at, revoked_at FROM arohi_permission_grants ORDER BY created_at DESC LIMIT 100").all();
+        return json({ ok: true, grants: rows.results || [], permanentAuthorizationReady: (rows.results || []).some(x => !x.revoked_at && !x.expires_at) }, 200, headers);
+      }
+      if (url.pathname === "/api/admin/permissions" && request.method === "POST") {
+        const body = await readJson(request, 2000);
+        if (body?.action === "activate_defaults") {
+          const defaults = [
+            ["ai_text_tasks", "all_tenants_private_data_isolated", JSON.stringify({ daily_task_limit: 50, max_task_chars: 4160, external_actions: false, data_access: "tenant_scoped_only" })],
+            ["employee_delegation", "all_tenants_private_data_isolated", JSON.stringify({ daily_task_limit: 50, external_actions: false, data_access: "tenant_scoped_only" })]
+          ];
+          const existing = await env.DB.prepare("SELECT permission_key FROM arohi_permission_grants WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))").all();
+          const active = new Set((existing.results || []).map(x => x.permission_key));
+          for (const [key, scope, limits] of defaults) {
+            if (!active.has(key)) await env.DB.prepare("INSERT INTO arohi_permission_grants (grant_id, permission_key, scope, limits_json, created_by) VALUES (?, ?, ?, ?, 'primary-owner')").bind("grant_" + randomToken(12), key, scope, limits).run();
+          }
+          await env.DB.prepare("INSERT INTO arohi_audit_log (audit_id, owner_id, actor_id, event_type, detail) VALUES (?, 'primary-owner', 'primary-owner', 'company.permissions.activated', 'CEO activated bounded permanent AI task and employee delegation permissions')").bind(randomToken(12)).run();
+          return json({ ok: true, message: "सीमित स्थायी अनुमतियाँ सक्रिय हैं। बाहरी कार्रवाई और दूसरे यूज़र का निजी डेटा शामिल नहीं है।" }, 200, headers);
+        }
+        if (body?.action === "revoke" && typeof body.grantId === "string" && body.grantId.length <= 100) {
+          const result = await env.DB.prepare("UPDATE arohi_permission_grants SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), revoked_by = 'primary-owner' WHERE grant_id = ? AND revoked_at IS NULL RETURNING grant_id").bind(body.grantId).first();
+          if (!result) return json({ ok: false, error: "Active permission grant not found." }, 404, headers);
+          await env.DB.prepare("INSERT INTO arohi_audit_log (audit_id, owner_id, actor_id, event_type, detail) VALUES (?, 'primary-owner', 'primary-owner', 'company.permission.revoked', ?)").bind(randomToken(12), body.grantId).run();
+          return json({ ok: true, revoked: body.grantId }, 200, headers);
+        }
+        return json({ ok: false, error: "Unsupported permission action." }, 400, headers);
       }
       return json({ ok: false, error: "Admin endpoint not found." }, 404, headers);
     }
@@ -301,7 +333,9 @@ export default {
         if (!taskId) return json({ ok: false, error: "Task ID is required." }, 400, headers);
         const emergency = await env.DB.prepare("SELECT enabled FROM arohi_feature_flags WHERE feature_key = 'emergency_stop' LIMIT 1").first();
         if (emergency?.enabled) return json({ ok: false, error: "CEO Emergency Stop is active. No new AI task can start." }, 423, headers);
-        if (!env.GEMINI_API_KEY) return json({ ok: false, error: "AI service is not configured." }, 503, headers);
+        const grant = await env.DB.prepare("SELECT grant_id, limits_json FROM arohi_permission_grants WHERE permission_key = 'ai_text_tasks' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1").first();
+        if (!grant) return json({ ok: false, error: "CEO has not activated the permanent AI text-task permission yet." }, 403, headers);
+        if (!geminiApiKey) return json({ ok: false, error: "AI service is not configured." }, 503, headers);
 
         const task = await env.DB.prepare(
           "UPDATE arohi_tasks SET status = 'in_progress', execution_error = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE task_id = ? AND owner_id = ? AND status = 'queued' RETURNING task_id, employee_id, title, details"
@@ -373,6 +407,10 @@ export default {
         }
       }
       if (url.pathname === "/api/tasks" && request.method === "POST") {
+        const emergency = await env.DB.prepare("SELECT enabled FROM arohi_feature_flags WHERE feature_key = 'emergency_stop' LIMIT 1").first();
+        if (emergency?.enabled) return json({ ok: false, error: "CEO Emergency Stop is active. New tasks cannot be queued." }, 423, headers);
+        const grant = await env.DB.prepare("SELECT grant_id FROM arohi_permission_grants WHERE permission_key = 'employee_delegation' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1").first();
+        if (!grant) return json({ ok: false, error: "CEO has not activated the permanent employee-delegation permission yet." }, 403, headers);
         const body = await readJson(request, 5000);
         const title = typeof body?.title === "string" ? body.title.trim().slice(0, 160) : "";
         const details = typeof body?.details === "string" ? body.details.trim().slice(0, 4000) : "";
@@ -556,7 +594,11 @@ export default {
       return json({ ok: false, error: "Message is too long" }, 413, headers);
     }
 
-    if (!env.GEMINI_API_KEY) {
+    if (env.DB) {
+      const stop = await env.DB.prepare("SELECT enabled FROM arohi_feature_flags WHERE feature_key = 'emergency_stop' LIMIT 1").first();
+      if (stop?.enabled) return json({ ok: false, error: "CEO Emergency Stop is active. AI requests are temporarily paused." }, 423, headers);
+    }
+    if (!geminiApiKey) {
       return json({ ok: false, error: "AI service is not configured" }, 503, headers);
     }
 
