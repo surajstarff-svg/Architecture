@@ -49,6 +49,7 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity implements TextToSpeech.OnInitListener {
     private static final int REQ_AUDIO = 41;
+    private static final int REQ_NOTIFICATIONS = 42;
     private TextView chat;
     private EditText input;
     private SpeechRecognizer recognizer;
@@ -87,7 +88,7 @@ private Runnable timerRunnable;
             addLine("Arohi AI", "नमस्ते सर! मैं आपकी AI मैनेजर हूँ। मुझे बुलाने के लिए ‘आरोही’ कहें।");
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            startArohiVoiceService();
+            requestNotificationPermissionThenStart();
         } else {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO);
         }
@@ -198,7 +199,7 @@ private Runnable timerRunnable;
                 mic.setText("🎙  आरोही को सुनना शुरू करें");
                 setVoiceStatus("आवाज़ सुनना बंद है।");
             } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                startArohiVoiceService();
+                requestNotificationPermissionThenStart();
             } else {
                 requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO);
             }
@@ -802,6 +803,15 @@ private String sendToAI(String question) throws Exception {
                 .show();
     }
 
+    private void requestNotificationPermissionThenStart() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
+            return;
+        }
+        startArohiVoiceService();
+    }
+
     private void startArohiVoiceService() {
         wakeListening = true;
         if (listenButton != null) listenButton.setText("■ सुनना बंद करें");
@@ -814,9 +824,16 @@ private String sendToAI(String question) throws Exception {
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
         if (requestCode == REQ_AUDIO && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
-            startArohiVoiceService();
+            requestNotificationPermissionThenStart();
         } else if (requestCode == REQ_AUDIO) {
             Toast.makeText(this, "आवाज़ के लिए माइक्रोफोन अनुमति जरूरी है।", Toast.LENGTH_LONG).show();
+        } else if (requestCode == REQ_NOTIFICATIONS) {
+            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+                startArohiVoiceService();
+            } else {
+                Toast.makeText(this, "सूचना अनुमति नहीं मिली। आवाज़ सेवा शुरू होगी, लेकिन नोटिफिकेशन दिखना सीमित हो सकता है।", Toast.LENGTH_LONG).show();
+                startArohiVoiceService();
+            }
         }
     }
 
