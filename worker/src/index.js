@@ -520,16 +520,16 @@ export default {
         for (const item of planned) {
           const department = item.department;
           let employee = employeeList.find(x => String(x.department || "general").toLowerCase() === department);
-          if (!employee) {
+          if (!employee && department !== "general" && specialistNames[department]) {
             const employeeId = "emp_" + randomToken(12);
-            const displayName = specialistNames[department] || specialistNames.general;
+            const displayName = specialistNames[department];
             await env.DB.prepare("INSERT INTO arohi_employees (employee_id, owner_id, display_name, department, app_package) VALUES (?, ?, ?, ?, NULL)").bind(employeeId, ownerId, displayName, department).run();
             employee = { employee_id: employeeId, display_name: displayName, department };
             employeeList.push(employee);
           }
           const taskId = "task_" + randomToken(12);
-          await env.DB.prepare("INSERT INTO arohi_tasks (task_id, owner_id, employee_id, title, details, manager_batch_id) VALUES (?, ?, ?, ?, ?, ?)").bind(taskId, ownerId, employee.employee_id, item.title, item.details, batchId).run();
-          created.push({ task_id: taskId, employee_id: employee.employee_id, employee_name: employee.display_name, department, title: item.title, details: item.details, status: "queued" });
+          await env.DB.prepare("INSERT INTO arohi_tasks (task_id, owner_id, employee_id, title, details, manager_batch_id) VALUES (?, ?, ?, ?, ?, ?)").bind(taskId, ownerId, employee?.employee_id || null, item.title, item.details, batchId).run();
+          created.push({ task_id: taskId, employee_id: employee?.employee_id || null, employee_name: employee?.display_name || "Arohi General Employee", department, title: item.title, details: item.details, status: "queued" });
         }
         await env.DB.prepare("INSERT INTO arohi_audit_log (audit_id, owner_id, actor_id, event_type, detail) VALUES (?, ?, ?, 'manager.plan_created', ?)").bind(randomToken(12), ownerId, ownerId, "Arohi created " + created.length + " subtasks for: " + goal.slice(0, 120)).run();
         return json({ ok: true, batch_id: batchId, goal, tasks: created, execution: "manager_delegated_subtasks_queued_not_executed", message: "आरोही ने काम बाँट दिया है। अब टीम के टास्क चलाकर अंतिम समीक्षा कराई जा सकती है।" }, 201, headers);
