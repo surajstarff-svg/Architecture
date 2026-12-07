@@ -130,16 +130,102 @@ private Runnable timerRunnable;
             } else if (which == 6) {
                 showDevicePairingDialog();
             } else {
-                String[] notes = new String[]{
-                        "वेक-वर्ड, भाषा और सुनने के व्यवहार की सेटिंग यहाँ व्यवस्थित की जाएगी।",
-                        "आरोही की टीम, कर्मचारी भूमिकाएँ और कार्य-वितरण।",
-                        "कंपनियों, विभागों और उनके कार्यों का प्रबंधन।",
-                        "कर्मचारी टेस्ट, परिणाम, त्रुटियाँ और रिपोर्ट।",
-                        "Owner की अनुमति से सुरक्षित साझा मेमोरी।"
-                };
-                new AlertDialog.Builder(this).setTitle(items[which]).setMessage(notes[which]).setPositiveButton("ठीक है", null).show();
+                if (which == 0) showVoiceSettings();
+                else if (which == 1) showTeamManagement();
+                else if (which == 2) showCompanyControl();
+                else if (which == 3) showEmployeeTestCenter();
+                else if (which == 4) showMemoryPanel();
             }
         }).setNegativeButton("बंद करें", null).show();
+    }
+
+    private void showVoiceSettings() {
+        String[] choices = new String[]{"हिंदी (भारत)", "वेक-वर्ड: आरोही", "पृष्ठभूमि सुनना: Android अनुमति और सेवा पर निर्भर", "नोटिफिकेशन से सुनना बंद किया जा सकता है"};
+        new AlertDialog.Builder(this).setTitle("🎙 वॉइस सेटिंग्स")
+                .setItems(choices, (d, which) -> {
+                    if (which == 2) new AlertDialog.Builder(this).setTitle("पृष्ठभूमि सुनना")
+                            .setMessage("Android माइक्रोफोन अनुमति, foreground notification और बैटरी प्रतिबंधों के अनुसार सेवा चलती है। Android SpeechRecognizer लगातार wake-word इंजन की गारंटी नहीं देता।")
+                            .setPositiveButton("समझ गया", null).show();
+                }).setNegativeButton("बंद करें", null).show();
+    }
+
+    private void showTeamManagement() {
+        String saved = prefs.getString("arohi_team_members", "");
+        String message = saved.isEmpty() ? "अभी कोई कर्मचारी प्रोफाइल नहीं जोड़ी गई है।" : saved.replace("\\n", "\n");
+        new AlertDialog.Builder(this).setTitle("♟ टीम प्रबंधन")
+                .setMessage("Owner / CEO: आप\nAI Manager: Arohi\n\nकर्मचारी सूची:\n" + message)
+                .setPositiveButton("कर्मचारी जोड़ें", (d, w) -> promptForEntry("कर्मचारी का नाम और भूमिका", "जैसे: रीना — डिजाइन", value -> {
+                    String existing = prefs.getString("arohi_team_members", "");
+                    String updated = existing.isEmpty() ? value : existing + "\\n" + value;
+                    prefs.edit().putString("arohi_team_members", updated).apply();
+                    showTeamManagement();
+                }))
+                .setNegativeButton("बंद करें", null).show();
+    }
+
+    private void showWorkCenter() {
+        String saved = prefs.getString("arohi_tasks", "");
+        String message = saved.isEmpty() ? "अभी कोई कार्य दर्ज नहीं है।" : saved.replace("\\n", "\n");
+        new AlertDialog.Builder(this).setTitle("▣ कार्य केंद्र")
+                .setMessage("कार्य सूची और स्थिति:\n" + message + "\n\nनोट: ये आपके डिवाइस पर सेव किए गए कार्य हैं; AI कर्मचारियों को स्वतः निष्पादित नहीं करते।")
+                .setPositiveButton("नया कार्य", (d, w) -> promptForEntry("कार्य का विवरण", "कार्य लिखें…", value -> {
+                    String existing = prefs.getString("arohi_tasks", "");
+                    String updated = existing.isEmpty() ? "बाकी: " + value : existing + "\\nबाकी: " + value;
+                    prefs.edit().putString("arohi_tasks", updated).apply();
+                    showWorkCenter();
+                }))
+                .setNeutralButton("पहला कार्य पूरा करें", (d, w) -> {
+                    String current = prefs.getString("arohi_tasks", "");
+                    if (!current.isEmpty()) {
+                        String[] lines = current.split("\\n", 2);
+                        if (lines.length > 1) prefs.edit().putString("arohi_tasks", "पूरा: " + lines[0].replaceFirst("^बाकी: ", "") + "\\n" + lines[1]).apply();
+                        else prefs.edit().putString("arohi_tasks", "पूरा: " + lines[0].replaceFirst("^बाकी: ", "")).apply();
+                    }
+                    showWorkCenter();
+                }).setNegativeButton("बंद करें", null).show();
+    }
+
+    private void showEmployeeTestCenter() {
+        String[] checks = new String[]{
+                "माइक्रोफोन अनुमति",
+                "वॉइस सेवा उपलब्धता",
+                "Shared Memory API कनेक्शन",
+                "कर्मचारी प्रोफाइल मौजूद",
+                "कार्य सूची मौजूद"
+        };
+        boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        boolean service = SpeechRecognizer.isRecognitionAvailable(this);
+        boolean token = !prefs.getString("device_token", "").isEmpty();
+        boolean team = !prefs.getString("arohi_team_members", "").isEmpty();
+        boolean tasks = !prefs.getString("arohi_tasks", "").isEmpty();
+        boolean[] results = new boolean[]{mic, service, token, team, tasks};
+        StringBuilder report = new StringBuilder("डिवाइस जाँच रिपोर्ट\\n\\n");
+        for (int i = 0; i < checks.length; i++) report.append(results[i] ? "✓ " : "○ ").append(checks[i]).append(results[i] ? " — उपलब्ध" : " — अभी सेट नहीं").append("\\n");
+        report.append("\\nयह ऐप/डिवाइस की बेसिक जाँच है, किसी AI कर्मचारी के काम की गुणवत्ता का प्रमाण नहीं।");
+        new AlertDialog.Builder(this).setTitle("✓ टेस्ट सेंटर")
+                .setMessage(report.toString()).setPositiveButton("फिर जाँचें", (d, w) -> showEmployeeTestCenter())
+                .setNegativeButton("बंद करें", null).show();
+    }
+
+    private void showMemoryPanel() {
+        String[] options = new String[]{"सहेजी गई साझा मेमोरी खोलने के लिए वेबसाइट", "मेमोरी अनुमति बंद करें"};
+        new AlertDialog.Builder(this).setTitle("✧ मेमोरी और ज्ञान")
+                .setMessage("Arohi की साझा मेमोरी paired device token के माध्यम से Worker और D1 database में रहती है। केवल स्पष्ट निर्देश पर जानकारी सहेजें।")
+                .setPositiveButton("वेबसाइट खोलें", (d, w) -> openWeb("https://surajstarff-svg.github.io/Arohi/"))
+                .setNegativeButton("बंद करें", null).show();
+    }
+
+    private interface EntryCallback { void onSave(String value); }
+
+    private void promptForEntry(String title, String hint, EntryCallback callback) {
+        EditText field = new EditText(this);
+        field.setHint(hint);
+        field.setSingleLine(false);
+        new AlertDialog.Builder(this).setTitle(title).setView(field)
+                .setPositiveButton("सेव करें", (d, w) -> {
+                    String value = field.getText().toString().trim();
+                    if (!value.isEmpty()) callback.onSave(value);
+                }).setNegativeButton("रद्द करें", null).show();
     }
 
     private int dp(int n) {
@@ -285,6 +371,15 @@ private Runnable timerRunnable;
                 tileView.setGravity(Gravity.CENTER);
                 tileView.setPadding(dp(5), dp(4), dp(5), dp(4));
                 tileView.setBackground(rounded(Color.rgb(20, 32, 65), Color.rgb(77, 119, 210)));
+                final int tileIndex = row * 2 + col;
+                tileView.setClickable(true);
+                tileView.setFocusable(true);
+                tileView.setOnClickListener(v -> {
+                    if (tileIndex == 0) showTeamManagement();
+                    else if (tileIndex == 1) showWorkCenter();
+                    else if (tileIndex == 2) showEmployeeTestCenter();
+                    else showMemoryPanel();
+                });
                 LinearLayout.LayoutParams tileParams = new LinearLayout.LayoutParams(0, dp(compactHeightForLayout() ? 38 : 46), 1);
                 tileParams.setMargins(dp(3), dp(2), dp(3), dp(2));
                 tileRow.addView(tileView, tileParams);
