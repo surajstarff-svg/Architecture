@@ -294,7 +294,24 @@ private Runnable timerRunnable;
         note.setGravity(Gravity.CENTER);
         rootLayout.addView(note, new LinearLayout.LayoutParams(-1, dp(16)));
 
-        setContentView(rootLayout);
+        // Adaptive host: short screens and large font settings can scroll rather
+        // than pushing controls off-screen; tall screens fill the available area.
+        ScrollView screenScroll = new ScrollView(this);
+        screenScroll.setFillViewport(true);
+        screenScroll.setClipToPadding(false);
+        screenScroll.setVerticalScrollBarEnabled(false);
+        rootLayout.setClipToPadding(false);
+        rootLayout.setPadding(
+                dp(getResources().getConfiguration().screenWidthDp < 360 ? 12 : 18),
+                dp(16),
+                dp(getResources().getConfiguration().screenWidthDp < 360 ? 12 : 18),
+                dp(16)
+        );
+        screenScroll.addView(rootLayout, new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT,
+                ScrollView.LayoutParams.WRAP_CONTENT
+        ));
+        setContentView(screenScroll);
         getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         applyTheme();
     }
