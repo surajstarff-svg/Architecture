@@ -309,18 +309,41 @@ export default {
 
 
     // Tenant-scoped employee profiles, work queue, approval records and audit trail.
-    if (["/api/employees", "/api/tasks", "/api/tasks/run", "/api/manager/plan", "/api/manager/run", "/api/action-approvals", "/api/action-approvals/decision", "/api/audit"].includes(url.pathname)) {
+    if (["/api/employees", "/api/tasks", "/api/tasks/run", "/api/manager/plan", "/api/manager/run", "/api/manager/retry", "/api/action-approvals", "/api/action-approvals/decision", "/api/audit"].includes(url.pathname)) {
       if (!env.DB) return json({ ok: false, error: "Workspace database is unavailable." }, 503, headers);
       const actor = await authenticateDevice(request, env);
       if (!actor) return json({ ok: false, error: "Sign-in required." }, 401, headers);
       const ownerId = actor.owner_id;
       const flags = await env.DB.prepare("SELECT feature_key, enabled FROM arohi_feature_flags").all();
       const policy = Object.fromEntries((flags.results || []).map(x => [x.feature_key, Boolean(x.enabled)]));
-      if (policy.employee_beta !== true && ["/api/employees", "/api/tasks", "/api/tasks/run", "/api/manager/plan", "/api/manager/run"].includes(url.pathname)) {
+      if (policy.employee_beta !== true && ["/api/employees", "/api/tasks", "/api/tasks/run", "/api/manager/plan", "/api/manager/run", "/api/manager/retry"].includes(url.pathname)) {
         return json({ ok: false, error: "AI employee workspace is not enabled by the Owner yet." }, 403, headers);
       }
       if (policy.app_control !== true && url.pathname === "/api/action-approvals" && request.method === "POST") {
         return json({ ok: false, error: "App-control integration is not enabled by the Owner yet. Existing approval records remain visible to the CEO." }, 403, headers);
+      }
+      if (url.pathname === "/api/manager/retry" && request.method === "POST") {
+        const body = await readJson(request, 2000);
+        const batchId = typeof body?.batchId === "string" ? body.batchId.trim() : "";
+        if (!/^mgr_[a-f0-9]{24}$/.test(batchId)) return json({ ok: false, error: "Valid manager batch ID is required." }, 400, headers);
+        const stop = await env.DB.prepare("SELECT enabled FROM arohi_feature_flags WHERE feature_key = 'emergency_stop' LIMIT 1").first();
+        if (stop?.enabled) return json({ ok: false, error: "CEO Emergency Stop is active. Arohi team retry is paused." }, 423, headers);
+        const aiGrant = await env.DB.prepare("SELECT grant_id FROM arohi_permission_grants WHERE permission_key = 'ai_text_tasks' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1").first();
+        const delegationGrant = await env.DB.prepare("SELECT grant_id FROM arohi_permission_grants WHERE permission_key = 'employee_delegation' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) LIMIT 1").first();
+        if (!aiGrant || !delegationGrant || !geminiApiKey) return json({ ok: false, error: "CEO की स्थायी AI और employee delegation अनुमतियाँ या AI सेवा उपलब्ध नहीं हैं।" }, 403, headers);
+        const run = await env.DB.prepare("SELECT batch_id, status FROM arohi_manager_runs WHERE batch_id = ? AND owner_id = ? LIMIT 1").bind(batchId, ownerId).first();
+        if (!run) return json({ ok: false, error: "यह manager batch इस अकाउंट में नहीं मिला।" }, 404, headers);
+        if (run.status !== "failed") return json({ ok: false, error: "केवल असफल manager batch को दोबारा शुरू किया जा सकता है।" }, 409, headers);
+        const batchTasks = await env.DB.prepare("SELECT task_id, status FROM arohi_tasks WHERE manager_batch_id = ? AND owner_id = ? ORDER BY created_at ASC").bind(batchId, ownerId).all();
+        const taskRows = batchTasks.results || [];
+        if (taskRows.length < 2 || taskRows.length > 4 || taskRows.some(task => !["queued", "completed"].includes(task.status))) {
+          return json({ ok: false, error: "इस batch के task states सुरक्षित retry के लिए मान्य नहीं हैं। नया प्लान बनाएँ।" }, 409, headers);
+        }
+        const reset = await env.DB.prepare("UPDATE arohi_manager_runs SET status = 'pending', review_text = NULL, execution_error = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE batch_id = ? AND owner_id = ? AND status = 'failed' RETURNING batch_id").bind(batchId, ownerId).first();
+        if (!reset) return json({ ok: false, error: "यह batch किसी दूसरे अनुरोध से बदल चुका है। Workspace रीफ्रेश करें।" }, 409, headers);
+        await env.DB.prepare("UPDATE arohi_tasks SET status = 'queued', result_text = NULL, execution_error = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE manager_batch_id = ? AND owner_id = ? AND status IN ('queued','completed')").bind(batchId, ownerId).run();
+        await env.DB.prepare("INSERT INTO arohi_audit_log (audit_id, owner_id, actor_id, event_type, detail) VALUES (?, ?, ?, 'manager.retry_requested', ?)").bind(randomToken(12), ownerId, ownerId, "Owner retried failed manager batch " + batchId).run();
+        return json({ ok: true, batch_id: batchId, status: "pending", tasks_reset: taskRows.length, execution: "retry_queued_not_executed" }, 200, headers);
       }
       if (url.pathname === "/api/manager/run" && request.method === "POST") {
         const body = await readJson(request, 2000);
