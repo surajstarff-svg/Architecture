@@ -179,7 +179,7 @@ private Runnable timerRunnable;
         String status = enabled ? "Accessibility अनुमति सक्रिय है।" : "Accessibility अनुमति अभी बंद है।";
         new AlertDialog.Builder(this)
                 .setTitle("ऐप परमिशन और सुरक्षित इंटीग्रेशन")
-                .setMessage(status + "\n\nकेवल चुने हुए ऐप्स के window-change metadata को देखा जाएगा। स्क्रीन टेक्स्ट नहीं पढ़ा जाएगा और अभी कोई बटन/फॉलो/पोस्ट/मैसेज/खरीद कार्रवाई नहीं की जाएगी।")
+                .setMessage(status + "\\n\\nकेवल चुने हुए ऐप्स के window-change metadata को देखा जाएगा। स्क्रीन टेक्स्ट नहीं पढ़ा जाएगा और अभी कोई बटन/फॉलो/पोस्ट/मैसेज/खरीद कार्रवाई नहीं की जाएगी।")
                 .setMultiChoiceItems(labels, checked, (dialog, which, isChecked) -> {
                     if (isChecked) selected.add(packages[which]);
                     else selected.remove(packages[which]);
@@ -301,11 +301,11 @@ private Runnable timerRunnable;
                     boolean stopped = stop.optBoolean("emergencyStop", false);
                     boolean ready = permissions.optBoolean("permanentAuthorizationReady", false);
                     JSONObject stats = overview.optJSONObject("stats");
-                    String summary = "👑 CEO / मुख्य मालिक — सत्यापित\n"
-                            + "यूज़र: " + (stats == null ? 0 : stats.optInt("users")) + "  •  AI कर्मचारी: " + (stats == null ? 0 : stats.optInt("employees")) + "\n"
-                            + "चल रहे टास्क: " + (stats == null ? 0 : stats.optInt("activeTasks")) + "  •  लंबित मंजूरी: " + (stats == null ? 0 : stats.optInt("pendingApprovals")) + "\n\n"
-                            + "कंपनी सुरक्षा: " + (stopped ? "Emergency Stop सक्रिय" : "सामान्य स्थिति") + "\n"
-                            + "स्थायी सीमित अनुमतियाँ: " + (ready ? "सक्रिय" : "अभी सेट नहीं") + "\n\n"
+                    String summary = "👑 CEO / मुख्य मालिक — सत्यापित\\n"
+                            + "यूज़र: " + (stats == null ? 0 : stats.optInt("users")) + "  •  AI कर्मचारी: " + (stats == null ? 0 : stats.optInt("employees")) + "\\n"
+                            + "चल रहे टास्क: " + (stats == null ? 0 : stats.optInt("activeTasks")) + "  •  लंबित मंजूरी: " + (stats == null ? 0 : stats.optInt("pendingApprovals")) + "\\n\\n"
+                            + "कंपनी सुरक्षा: " + (stopped ? "Emergency Stop सक्रिय" : "सामान्य स्थिति") + "\\n"
+                            + "स्थायी सीमित अनुमतियाँ: " + (ready ? "सक्रिय" : "अभी सेट नहीं") + "\\n\\n"
                             + "स्थायी अनुमति में केवल सीमित AI टेक्स्ट टास्क और कर्मचारी डेलीगेशन शामिल हैं। बाहरी पोस्ट, संदेश, खरीदारी, डिलीट या दूसरे यूज़र का निजी डेटा शामिल नहीं है।";
                     AlertDialog.Builder dialog = new AlertDialog.Builder(this)
                             .setTitle("👑 CEO डैशबोर्ड और सुरक्षा")
@@ -316,15 +316,15 @@ private Runnable timerRunnable;
                         dialog.setNeutralButton("स्थायी अनुमतियाँ सक्रिय करें", (d, w) -> activatePermanentPermissions());
                     } else {
                         dialog.setNeutralButton("अनुमति विवरण", (d, w) -> {
-                            StringBuilder details = new StringBuilder("CEO की स्थायी अनुमति सूची\n\n");
+                            StringBuilder details = new StringBuilder("CEO की स्थायी अनुमति सूची\\n\\n");
                             JSONArray grants = permissions.optJSONArray("grants");
                             if (grants != null) {
                                 for (int i = 0; i < grants.length(); i++) {
                                     JSONObject grant = grants.optJSONObject(i);
-                                    if (grant != null) details.append("• ").append(grant.optString("permission_key")).append(grant.isNull("revoked_at") ? " — सक्रिय" : " — बंद").append("\n");
+                                    if (grant != null) details.append("• ").append(grant.optString("permission_key")).append(grant.isNull("revoked_at") ? " — सक्रिय" : " — बंद").append("\\n");
                                 }
                             }
-                            details.append("\nकिसी अनुमति को बंद या बदलने के लिए वेबसाइट का CEO Permission Center खोलें।");
+                            details.append("\\nकिसी अनुमति को बंद या बदलने के लिए वेबसाइट का CEO Permission Center खोलें।");
                             new AlertDialog.Builder(this).setTitle("स्थायी अनुमतियाँ").setMessage(details.toString()).setPositiveButton("ठीक है", null).show();
                         });
                     }
@@ -333,7 +333,7 @@ private Runnable timerRunnable;
             } catch (Exception e) {
                 mainHandler.post(() -> new AlertDialog.Builder(this)
                         .setTitle("CEO सत्यापन उपलब्ध नहीं")
-                        .setMessage(e.getMessage() + "\n\nइंटरनेट और Owner Android Token जाँचें।")
+                        .setMessage(e.getMessage() + "\\n\\nइंटरनेट और Owner Android Token जाँचें।")
                         .setPositiveButton("ठीक है", null).show());
             }
         });
@@ -354,7 +354,7 @@ private Runnable timerRunnable;
             try {
                 JSONObject response = ownerApiRequest("/api/employees", "GET", null);
                 JSONArray employees = response.optJSONArray("employees");
-                StringBuilder summary = new StringBuilder("Owner / CEO: आप\nAI Manager: Arohi\n\nक्लाउड कर्मचारी सूची:\n");
+                StringBuilder summary = new StringBuilder("Owner / CEO: आप\\nAI Manager: Arohi\\n\\nक्लाउड कर्मचारी सूची:\\n");
                 if (employees == null || employees.length() == 0) {
                     summary.append("अभी कोई कर्मचारी प्रोफाइल नहीं है।");
                 } else {
@@ -363,7 +363,7 @@ private Runnable timerRunnable;
                         if (employee == null) continue;
                         summary.append("• ").append(employee.optString("display_name", "कर्मचारी"))
                                 .append(" — ").append(employee.optString("department", "general"))
-                                .append(" (").append(employee.optString("status", "active")).append(")\n");
+                                .append(" (").append(employee.optString("status", "active")).append(")\\n");
                     }
                 }
                 String text = summary.toString();
@@ -387,7 +387,7 @@ private Runnable timerRunnable;
                         .setNegativeButton("बंद करें", null).show());
             } catch (Exception error) {
                 mainHandler.post(() -> new AlertDialog.Builder(this).setTitle("क्लाउड टीम उपलब्ध नहीं")
-                        .setMessage(error.getMessage() + "\n\nइंटरनेट और इसी अकाउंट का Android Token जाँचें।")
+                        .setMessage(error.getMessage() + "\\n\\nइंटरनेट और इसी अकाउंट का Android Token जाँचें।")
                         .setPositiveButton("फिर कोशिश करें", (d, w) -> showTeamManagement())
                         .setNegativeButton("Cloud Workspace", (d, w) -> openWeb("https://surajstarff-svg.github.io/Arohi/account.html"))
                         .show());
@@ -483,7 +483,7 @@ private Runnable timerRunnable;
                     labels[i] = task.optString("title", "बिना शीर्षक") + " — " + statuses[i];
                 }
                 String message = count == 0 ? "अभी क्लाउड में कोई टास्क नहीं है।" :
-                        "क्लाउड टास्क सूची\nकिसी queued टास्क को चुनने पर Gemini उसे चलाएगा।";
+                        "क्लाउड टास्क सूची\\nकिसी queued टास्क को चुनने पर Gemini उसे चलाएगा।";
                 mainHandler.post(() -> {
                     AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("▣ क्लाउड कार्य केंद्र")
                             .setMessage(message)
@@ -530,7 +530,7 @@ private Runnable timerRunnable;
                 });
             } catch (Exception error) {
                 mainHandler.post(() -> new AlertDialog.Builder(this).setTitle("क्लाउड कार्य केंद्र उपलब्ध नहीं")
-                        .setMessage(error.getMessage() + "\n\nइंटरनेट और इसी अकाउंट का Android Token जाँचें।")
+                        .setMessage(error.getMessage() + "\\n\\nइंटरनेट और इसी अकाउंट का Android Token जाँचें।")
                         .setPositiveButton("फिर कोशिश करें", (d, w) -> showWorkCenter())
                         .setNegativeButton("Cloud Workspace", (d, w) -> openWeb("https://surajstarff-svg.github.io/Arohi/account.html"))
                         .show());
@@ -565,13 +565,13 @@ private Runnable timerRunnable;
                     "क्लाउड कर्मचारी सूची API",
                     "क्लाउड कार्य सूची API"
             };
-            StringBuilder report = new StringBuilder("डिवाइस और क्लाउड जाँच रिपोर्ट\n\n");
+            StringBuilder report = new StringBuilder("डिवाइस और क्लाउड जाँच रिपोर्ट\\n\\n");
             for (int i = 0; i < checks.length; i++) {
                 report.append(results[i] ? "✓ " : "○ ").append(checks[i])
-                        .append(results[i] ? " — उपलब्ध" : " — अभी उपलब्ध नहीं").append("\n");
+                        .append(results[i] ? " — उपलब्ध" : " — अभी उपलब्ध नहीं").append("\\n");
             }
-            if (!cloudError.isEmpty()) report.append("\nक्लाउड संदेश: ").append(cloudError);
-            report.append("\n\nयह कनेक्शन और API उपलब्धता की जाँच है; यह AI परिणामों की गुणवत्ता का प्रमाण नहीं।");
+            if (!cloudError.isEmpty()) report.append("\\nक्लाउड संदेश: ").append(cloudError);
+            report.append("\\n\\nयह कनेक्शन और API उपलब्धता की जाँच है; यह AI परिणामों की गुणवत्ता का प्रमाण नहीं।");
             String finalReport = report.toString();
             mainHandler.post(() -> new AlertDialog.Builder(this).setTitle("✓ टेस्ट सेंटर")
                     .setMessage(finalReport)
@@ -740,7 +740,7 @@ private Runnable timerRunnable;
             tileRow.setOrientation(LinearLayout.HORIZONTAL);
             for (int col = 0; col < 2; col++) {
                 String[] tile = tiles[row * 2 + col];
-                TextView tileView = label(tile[0] + "\n" + tile[1], 11, Color.rgb(231, 239, 255));
+                TextView tileView = label(tile[0] + "\\n" + tile[1], 11, Color.rgb(231, 239, 255));
                 tileView.setGravity(Gravity.CENTER);
                 tileView.setPadding(dp(5), dp(4), dp(5), dp(4));
                 tileView.setBackground(rounded(Color.rgb(20, 32, 65), Color.rgb(77, 119, 210)));
@@ -1371,20 +1371,20 @@ private String sendToAI(String question) throws Exception {
 
     private void showCompanyControl() {
         String departments = prefs.getString("arohi_departments", "");
-        String message = "कंपनी का अधिकार क्रम\n\n"
-                + "आप — Owner / CEO / Final Authority\n"
-                + "Arohi AI — Chief AI Manager\n"
-                + "AI Employees — Arohi की टीम\n\n"
-                + "विभाग:\n" + (departments.isEmpty() ? "अभी विभाग नहीं जोड़े गए।" : departments.replace("\\\n", "\n"))
-                + "\n\nArohi आपके निर्देश लेगी, विभागों में काम बाँटने की योजना बनाएगी और रिपोर्ट देगी। "
-                + "बाहरी या संवेदनशील कार्रवाई से पहले आपकी स्पष्ट मंजूरी जरूरी होगी।\n\n"
+        String message = "कंपनी का अधिकार क्रम\\n\\n"
+                + "आप — Owner / CEO / Final Authority\\n"
+                + "Arohi AI — Chief AI Manager\\n"
+                + "AI Employees — Arohi की टीम\\n\\n"
+                + "विभाग:\\n" + (departments.isEmpty() ? "अभी विभाग नहीं जोड़े गए।" : departments.replace("\\\\n", "\\n"))
+                + "\\n\\nArohi आपके निर्देश लेगी, विभागों में काम बाँटने की योजना बनाएगी और रिपोर्ट देगी। "
+                + "बाहरी या संवेदनशील कार्रवाई से पहले आपकी स्पष्ट मंजूरी जरूरी होगी।\\n\\n"
                 + "आरोही Cloud Workspace में 2–4 सीमित टेक्स्ट टास्क कर्मचारियों को बाँट सकती है, उनका काम करवा सकती है और परिणाम की समीक्षा कर सकती है। बाहरी ऐप कार्रवाई अभी अलग सुरक्षा मंजूरी के बिना नहीं चलती।";
         new AlertDialog.Builder(this)
                 .setTitle("👑 Arohi AI Company")
                 .setMessage(message)
                 .setPositiveButton("विभाग जोड़ें", (dialog, which) -> promptForEntry("नया विभाग", "जैसे: डिजाइन, रिसर्च, टेस्टिंग", value -> {
                     String existing = prefs.getString("arohi_departments", "");
-                    String updated = existing.isEmpty() ? value : existing + "\\\n" + value;
+                    String updated = existing.isEmpty() ? value : existing + "\\\\n" + value;
                     prefs.edit().putString("arohi_departments", updated).apply();
                     showCompanyControl();
                 }))
