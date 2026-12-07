@@ -110,20 +110,35 @@ API के हर executor में सर्वर-साइड जाँच �
 
 ## 9. अभी मौजूद और अभी बाकी
 
-पहले से मौजूद आधार: वेबसाइट अकाउंट/निमंत्रण, अलग यूज़र टोकन, tenant-सीमित कर्मचारी/टास्क/मंजूरी रिकॉर्ड, सीमित Gemini-आधारित टेक्स्ट टास्क, Owner फीचर फ्लैग, Android ऐप का आधार और सीमित opt-in Accessibility scaffold।
+**कोड में जोड़ा गया और CI/deployment से सत्यापित:**
+- वेबसाइट अकाउंट/निमंत्रण, अलग यूज़र टोकन और tenant-सीमित कर्मचारी/टास्क/मंजूरी रिकॉर्ड।
+- सीमित Gemini-आधारित टेक्स्ट टास्क; Gemini server key के लिए `GEMINI_API_KEY` और `GEMINI_KEY` दोनों binding नामों का सुरक्षित fallback।
+- CEO-only global approvals: दूसरे अकाउंट के संवेदनशील अनुरोध CEO review सूची में आते हैं; invited user स्वयं निर्णय नहीं कर सकता।
+- स्थायी सीमित CEO permission grants का D1 डेटाबेस, एक बार सक्रिय करने और revoke करने के API; AI text task और employee delegation के लिए दैनिक सीमा तथा task length सीमा।
+- सर्वर-स्तरीय Emergency Stop: chat/new task start रोकना, queued/in-progress task cancel करना और pending approvals expire करना।
+- CEO Dashboard के लिए users, employees, active tasks और pending approvals के summary metrics।
+- वेबसाइट पर CEO Emergency Stop और Permanent Permission Center UI।
+- Android Owner Security panel को server-side CEO verification, global Emergency Stop, permission activation और overview metrics से जोड़ना।
+- सीमित opt-in Accessibility scaffold; यह अभी स्क्रीन टेक्स्ट नहीं पढ़ता और ऐप में क्लिक/पोस्ट/मैसेज नहीं करता।
 
-अभी सत्यापित रूप से पूरा नहीं: कंपनी-स्तरीय CEO approval across tenants, स्थायी permission grants, सर्वर-स्तरीय global Emergency Stop, approval-bound external action executor, पूरा CEO डैशबोर्ड, पूर्ण agent orchestration, हर स्क्रीन का अंतिम UI और end-to-end Android/website परीक्षण।
+**अभी बाकी / अलग से पूरा करना होगा:**
+- वास्तविक बाहरी ऐप कार्रवाई चलाने वाला सुरक्षित executor (अभी approval केवल रिकॉर्ड होता है; कोई बाहरी कार्रवाई नहीं चलती)।
+- सटीक action parameters/hash/expiry से जुड़ी one-time approval consumption और executor enforcement।
+- पूर्ण Arohi Manager orchestration: कई AI कर्मचारियों में वास्तविक delegation, परिणामों की तुलना/समीक्षा और सुधार चक्र। मौजूदा Gemini task runner एक समय में एक bounded text task चलाता है।
+- CEO के लिए अधिक विस्तृत user/device controls, audit history UI और Android में पूर्ण employee/task workspace।
+- Android build और वेबसाइट की नवीनतम जाँच पूरी होने का प्रमाण; APK डाउनलोड अभी नहीं करना है।
+
+स्थायी अनुमति का दायरा सीमित है: डिफ़ॉल्ट रूप से प्रति अकाउंट प्रतिदिन अधिकतम 50 टास्क और कुल शीर्षक+विवरण 4,160 अक्षर। बाहरी पोस्ट, संदेश, खरीदारी, डिलीट, सेटिंग बदलाव या दूसरे यूज़र के निजी डेटा को स्थायी अनुमति में शामिल नहीं किया गया है।
 
 ## 10. निर्माण का क्रम
 
-1. मौजूदा वेबसाइट, Android और Worker की जाँच; मॉडल/API और secret binding सत्यापन।
-2. CEO-only global approvals और multi-tenant security tests।
-3. स्थायी सीमित Permission Center और revoke/expiry logic।
-4. Global Emergency Stop को सभी task/executor routes में लागू करना।
-5. CEO Dashboard और Approval Center का UI।
-6. आरोही Manager और कर्मचारी delegation/result verification।
-7. वेबसाइट और Android में एक जैसे नियंत्रण।
-8. सुरक्षा परीक्षण, migration, Worker deployment, website deployment और Android build।
-9. सभी परीक्षण सफल होने के बाद ही अंतिम APK artifact की जाँच। APK अभी डाउनलोड नहीं करना है।
+1. CEO-only global approvals और multi-tenant security tests — कोड और Worker tests में जोड़े गए।
+2. स्थायी सीमित Permission Center और revoke logic — कोड और वेबसाइट UI में जोड़े गए।
+3. Global Emergency Stop — chat, task queue, task execution और pending approvals में लागू।
+4. CEO Dashboard — वेबसाइट और Android में आधारभूत summary जोड़ी गई।
+5. वेबसाइट/Worker deployment और Android build — नवीनतम workflow परिणाम अंतिम पुष्टि के अधीन।
+6. सुरक्षित action-bound approvals, external executor और पूर्ण multi-agent orchestration।
+7. शेष Android workspace, audit history और end-to-end परीक्षण।
+8. सभी परीक्षण सफल होने के बाद ही अंतिम APK artifact की जाँच। APK अभी डाउनलोड नहीं करना है।
 
 **पूर्णता का नियम:** कोई सुविधा तब तक “तैयार” नहीं कही जाएगी जब तक उसका code, test result और deployment/build evidence उपलब्ध न हो।
