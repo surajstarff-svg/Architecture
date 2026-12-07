@@ -80,7 +80,7 @@ button:active{transform:scale(.97)}
  <button id="stop">■ बंद करो</button>
 </div>
 
-<div class="buttons"><button id="gear">⚙ सेटिंग खोलें</button><button id="theme" type="button">☀️ Light Mode</button><button id="memory" type="button">🧠 मेमोरी: अनुमति बंद</button><button id="clearHistory" type="button">🧹 चैट साफ करें</button></div>
+<div class="buttons"><button id="gear">⚙ सेटिंग खोलें</button><button id="theme" type="button">☀️ Light Mode</button><button id="clearHistory" type="button">🧹 चैट साफ करें</button></div>
 
 <div id="heard">मैं आपकी आवाज़ सुनने और सवालों के जवाब देने के लिए तैयार हूँ।</div>
 <div id="history" aria-live="polite" aria-label="चैट इतिहास"></div>
@@ -293,37 +293,6 @@ let recognition = null;
 let pendingQuestion = null;
 let history = [];
 let transcript = [];
-let memoryEnabled = localStorage.getItem("arohi_memory_enabled") === "true";
-
-function updateMemoryButton(){
- $("memory").textContent = memoryEnabled
-  ? "🧠 मेमोरी: अनुमति चालू"
-  : "🧠 मेमोरी: अनुमति बंद";
-}
-updateMemoryButton();
-
-$("memory").onclick = ()=>{
- if(memoryEnabled){
-  const clearSavedName = confirm("मेमोरी बंद करें? OK दबाने पर सेव नाम भी हट जाएगा; Cancel दबाने पर केवल नई मेमोरी की अनुमति बंद होगी।");
-  memoryEnabled = false;
-  localStorage.setItem("arohi_memory_enabled","false");
-  if(clearSavedName){
-   settings.name = "";
-   try{
-    localStorage.setItem("solid_ai_settings",JSON.stringify({name:"",voice:settings.voice}));
-   }catch(e){}
-   fillSettings();
-  }
-  status("मेमोरी अनुमति बंद कर दी गई है।");
- }else{
-  if(!confirm("अनुमति देने पर Arohi केवल आपके साफ निर्देश 'याद रखना' पर नाम सेव करेगी। अनुमति कभी भी बंद कर सकते हैं।"))return;
-  memoryEnabled = true;
-  localStorage.setItem("arohi_memory_enabled","true");
-  status("मेमोरी अनुमति चालू है।");
- }
- updateMemoryButton();
-};
-
 try{
  const savedAiHistory = JSON.parse(localStorage.getItem("arohi_ai_history") || "[]");
  if(Array.isArray(savedAiHistory)) history = savedAiHistory.filter(x => x && (x.role === "user" || x.role === "model") && typeof x.text === "string").slice(-20);
@@ -836,32 +805,48 @@ function actionAnswer(text){
 // 10. OPT-IN LOCAL MEMORY
 // =====================================
 
-function memoryAnswer(text){
+async function memoryAnswer(text){
  const value = String(text || "").trim();
  const lower = value.toLowerCase();
+ const token = localStorage.getItem("arohi_device_token") || "";
 
- const remember = value.match(/मेरा नाम\s+(.+?)\s+है[\s।,!?]*(?:इसे\s+)?याद\s+(?:रखना|रखो)/i);
+ const remember = value.match(/मेरा नाम\\s+(.+?)\\s+है[\\s।,!?]*(?:इसे\\s+)?याद\\s+(?:रखना|रखो)/i);
  if(remember){
   const name = remember[1].trim();
-  if(!memoryEnabled){
-   return "जी सर, मेमोरी की अनुमति अभी बंद है। पहले मेमोरी बटन से अनुमति चालू करें, फिर नाम याद रखने को कहें।";
-  }
   if(!name || name.length > 60)return "कृपया नाम साफ-साफ बताइए।";
-  settings.name = name;
+  if(!token)return "जी सर, पहले Settings में Owner Pairing पूरी करें। उसके बाद मैं आपका नाम Shared Memory में सुरक्षित कर सकूँगी।";
   try{
+   const response = await fetch(AROHI_API + "/api/memory",{
+    method:"POST",
+    headers:{"Content-Type":"application/json",...deviceAuthHeaders()},
+    body:JSON.stringify({content:"Owner's name is " + name,category:"profile"})
+   });
+   const data = await response.json();
+   if(!response.ok || !data.ok) throw new Error(data.error || "Memory save failed");
+   settings.name = name;
    localStorage.setItem("solid_ai_settings",JSON.stringify({name:settings.name,voice:settings.voice}));
-  }catch(e){}
-  fillSettings();
-  return "जी सर, आपका नाम " + name + " याद रख लिया है।";
+   fillSettings();
+   return "जी सर, आपका नाम सुरक्षित Shared Memory में सेव कर दिया है।";
+  }catch(error){
+   return "जी सर, Shared Memory में सेव नहीं हो पाया: " + (error.message || "कनेक्शन समस्या");
+  }
  }
 
- if(/मेरा नाम\s+.+?\s+है/i.test(value) && !/याद\s+(रखना|रखो)/i.test(value)){
-  return "जी सर, मैं इसे अभी सेव नहीं करूँगी। अगर आप चाहें तो मेमोरी की अनुमति चालू करके 'मेरा नाम ... है, याद रखना' कहें।";
+ if(/मेरा नाम\\s+.+?\\s+है/i.test(value) && !/याद\\s+(रखना|रखो)/i.test(value)){
+  return "जी सर, अगर आप चाहें तो साफ कहें: 'मेरा नाम ... है, याद रखना'।";
  }
  if(/(मेरा नाम क्या|मुझे क्या नाम)/i.test(lower)){
-  return settings.name
-   ? "जी सर, आपका नाम " + settings.name + " है।"
-   : "जी सर, आपने अभी अपना नाम मेमोरी में सेव नहीं कराया है।";
+  if(token){
+   try{
+    const response = await fetch(AROHI_API + "/api/memory",{headers:deviceAuthHeaders()});
+    const data = await response.json();
+    if(response.ok && data.ok){
+     const saved = (data.memories || []).find(item => item.category === "profile" && /Owner's name is /.test(item.content));
+     if(saved)return "जी सर, आपका नाम " + saved.content.replace("Owner's name is ","") + " है।";
+    }
+   }catch(error){ console.warn("Shared memory lookup failed",error); }
+  }
+  return settings.name ? "जी सर, आपका नाम " + settings.name + " है।" : "जी सर, आपका नाम अभी Shared Memory में सेव नहीं है।";
  }
  return null;
 }
@@ -1000,7 +985,7 @@ async function handleCommand(question){
  let answer = null;
 
  answer =
-  memoryAnswer(q) ||
+  await memoryAnswer(q) ||
   timeAnswer(q) ||
   mathAnswer(q) ||
   timerAnswer(q) ||
