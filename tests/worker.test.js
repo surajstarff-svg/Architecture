@@ -797,3 +797,43 @@ test("completed Arohi Manager batch returns cached employee results after reopen
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("Arohi Manager execution is blocked by CEO Emergency Stop before Gemini is called", async () => {
+  const { createHash } = await import("node:crypto");
+  const token = "manager-run-emergency-stop-token";
+  const tokenHash = createHash("sha256").update(token).digest("hex");
+  let providerCalled = false;
+  const db = {
+    prepare(sql) {
+      let args = [];
+      return {
+        bind(...values) { args = values; return this; },
+        async first() {
+          if (sql.includes("FROM arohi_devices")) {
+            return args[0] === tokenHash ? { id: "device", owner_id: "tenant-stop" } : null;
+          }
+          if (sql.includes("feature_key = 'emergency_stop'")) return { enabled: 1 };
+          return null;
+        }
+      };
+    }
+  };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    providerCalled = true;
+    throw new Error("Gemini must not be called during Emergency Stop.");
+  };
+  try {
+    const response = await worker.fetch(new Request("https://example.test/api/manager/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: JSON.stringify({ batchId: "mgr_0123456789abcdef01234567" })
+    }), { DB: db, GEMINI_API_KEY: "server-only-emergency-stop-test" });
+    assert.equal(response.status, 423);
+    assert.match((await response.json()).error, /Emergency Stop/);
+    assert.equal(providerCalled, false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
