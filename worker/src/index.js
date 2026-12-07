@@ -315,7 +315,7 @@ export default {
       const ownerId = actor.owner_id;
       const flags = await env.DB.prepare("SELECT feature_key, enabled FROM arohi_feature_flags").all();
       const policy = Object.fromEntries((flags.results || []).map(x => [x.feature_key, Boolean(x.enabled)]));
-      if (policy.employee_beta !== true && ["/api/employees", "/api/tasks", "/api/tasks/run", "/api/manager/plan"].includes(url.pathname)) {
+      if (policy.employee_beta !== true && ["/api/employees", "/api/tasks", "/api/tasks/run", "/api/manager/plan", "/api/manager/run"].includes(url.pathname)) {
         return json({ ok: false, error: "AI employee workspace is not enabled by the Owner yet." }, 403, headers);
       }
       if (policy.app_control !== true && url.pathname.startsWith("/api/action-approvals")) {
@@ -335,7 +335,7 @@ export default {
         if (run.status !== "pending") return json({ ok: false, error: "यह manager batch पहले ही शुरू हुआ या विफल हुआ है। नया प्लान बनाएँ।" }, 409, headers);
         const claimedRun = await env.DB.prepare("UPDATE arohi_manager_runs SET status = 'in_progress', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE batch_id = ? AND owner_id = ? AND status = 'pending' RETURNING batch_id").bind(batchId, ownerId).first();
         if (!claimedRun) return json({ ok: false, error: "Manager batch पहले ही शुरू हो चुका है।" }, 409, headers);
-        const rows = await env.DB.prepare("SELECT t.task_id, t.employee_id, t.title, t.details, e.display_name AS employee_name, e.department AS employee_department FROM arohi_tasks t LEFT JOIN arohi_employees e ON e.employee_id = t.employee_id AND e.owner_id = t.owner_id WHERE t.manager_batch_id = ? AND t.owner_id = ? ORDER BY t.created_at ASC").bind(batchId, ownerId).all();
+        const rows = await env.DB.prepare("SELECT t.task_id, t.employee_id, t.title, t.details, t.status, t.result_text, e.display_name AS employee_name, e.department AS employee_department FROM arohi_tasks t LEFT JOIN arohi_employees e ON e.employee_id = t.employee_id AND e.owner_id = t.owner_id WHERE t.manager_batch_id = ? AND t.owner_id = ? ORDER BY t.created_at ASC").bind(batchId, ownerId).all();
         const tasks = rows.results || [];
         if (tasks.length < 2 || tasks.length > 4 || tasks.some(t => t.status && t.status !== "queued")) {
           await env.DB.prepare("UPDATE arohi_manager_runs SET status = 'failed', execution_error = 'Manager batch task list was invalid.', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE batch_id = ? AND owner_id = ?").bind(batchId, ownerId).run();
