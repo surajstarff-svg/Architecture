@@ -1,4 +1,5 @@
 name = "solid-ai-api"
+account_id = "ceb65f9048e9cb9faa7418b51c5bad83"
 main = "worker/src/index.js"
 compatibility_date = "2026-12-06"
 workers_dev = true
