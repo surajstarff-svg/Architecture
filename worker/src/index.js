@@ -130,7 +130,7 @@ export default {
     }
 
     if (url.pathname === "/health" && request.method === "GET") {
-      return json({ ok: true, service: "arohi-ai-api", aiConfigured: Boolean(geminiApiKey), model: "gemini-3.5-flash-lite" }, 200, headers);
+      return json({ ok: true, service: "arohi-ai-api", aiConfigured: Boolean(geminiApiKey), databaseConfigured: Boolean(env.DB), visionModelConfigured: Boolean(env.GEMINI_VISION_MODEL), model: env.GEMINI_MODEL || "gemini-3.5-flash-lite", visionModel: env.GEMINI_VISION_MODEL || "gemini-2.5-flash" }, 200, headers);
     }
 
 
