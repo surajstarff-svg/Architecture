@@ -471,6 +471,12 @@ export default {
           await env.DB.prepare("INSERT INTO arohi_audit_log (audit_id, owner_id, actor_id, event_type, detail) VALUES (?, ?, ?, 'manager.run_completed', ?)").bind(randomToken(12), ownerId, ownerId, "Arohi completed and reviewed batch " + batchId).run();
           return json({ ok: true, batch_id: batchId, status: "completed", tasks: employeeResults.map(x => ({ task_id: x.task_id, title: x.title, employee: x.employee, department: x.department, result: x.result.slice(0, 10000) })), review, execution: "employee_subtasks_completed_and_manager_reviewed" }, 200, headers);
         } catch (error) {
+          const emergencyStop = await env.DB.prepare("SELECT enabled FROM arohi_feature_flags WHERE feature_key = 'emergency_stop' LIMIT 1").first();
+          if (emergencyStop?.enabled) {
+            await env.DB.prepare("UPDATE arohi_tasks SET status = 'cancelled', execution_error = 'Cancelled by CEO Emergency Stop.', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE manager_batch_id = ? AND owner_id = ? AND status IN ('queued','in_progress')").bind(batchId, ownerId).run();
+            await env.DB.prepare("UPDATE arohi_manager_runs SET status = 'cancelled', execution_error = 'CEO Emergency Stop activated.', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE batch_id = ? AND owner_id = ?").bind(batchId, ownerId).run();
+            return json({ ok: false, error: "CEO Emergency Stop सक्रिय हुआ। टीम का बाकी काम रोक दिया गया।", completedTasks: employeeResults.length }, 423, headers);
+          }
           await env.DB.prepare("UPDATE arohi_tasks SET status = 'queued', execution_error = 'Manager batch interrupted; retry with a new plan.', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE manager_batch_id = ? AND owner_id = ? AND status = 'in_progress'").bind(batchId, ownerId).run();
           await env.DB.prepare("UPDATE arohi_manager_runs SET status = 'failed', execution_error = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE batch_id = ? AND owner_id = ?").bind(String(error?.message || "Manager execution failed").slice(0, 240), batchId, ownerId).run();
           console.error("Arohi manager batch failed", { name: error?.name || "Error" });
