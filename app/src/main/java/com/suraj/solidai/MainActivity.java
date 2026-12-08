@@ -110,9 +110,8 @@ private Runnable timerRunnable;
         if (chat.length() == 0) {
             addLine("Arohi AI", "नमस्ते सर! मैं आपकी AI मैनेजर हूँ। मुझे बुलाने के लिए ‘आरोही’ कहें।");
         }
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            requestNotificationPermissionThenStart();
-        } else {
+        setVoiceStatus("वॉइस मोड शुरू करने के लिए 🎙 बटन दबाएँ।");
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO);
         }
     }
@@ -773,16 +772,36 @@ private Runnable timerRunnable;
 
         voiceStatus.setText("‘आरोही’ कहकर बोलें — कोई बटन दबाने की जरूरत नहीं");
 
+        FrameLayout orbFrame = new FrameLayout(this);
+        orbFrame.setClipChildren(false);
         ImageView brandLogo = new ImageView(this);
         brandLogo.setImageResource(R.drawable.solid_ai_logo);
         brandLogo.setContentDescription("Solid AI gold A logo");
         brandLogo.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        brandLogo.setBackgroundColor(Color.TRANSPARENT);
+        brandLogo.setBackground(rounded(Color.rgb(12, 19, 45), Color.rgb(105, 205, 255)));
         brandLogo.setElevation(dp(12));
-        LinearLayout.LayoutParams logoParams = new LinearLayout.LayoutParams(dp(88), dp(88));
-        logoParams.gravity = Gravity.CENTER;
-        logoParams.setMargins(0, dp(2), 0, dp(4));
-        rootLayout.addView(brandLogo, logoParams);
+        FrameLayout.LayoutParams logoParams = new FrameLayout.LayoutParams(dp(104), dp(104), Gravity.CENTER);
+        orbFrame.addView(brandLogo, logoParams);
+        LinearLayout.LayoutParams orbParams = new LinearLayout.LayoutParams(-1, dp(112));
+        orbParams.setMargins(0, dp(2), 0, dp(4));
+        rootLayout.addView(orbFrame, orbParams);
+
+        LinearLayout voiceControls = new LinearLayout(this);
+        voiceControls.setGravity(Gravity.CENTER);
+        voiceControls.setOrientation(LinearLayout.HORIZONTAL);
+        listenButton = new Button(this);
+        listenButton.setText("🎙 वॉइस मोड शुरू करें");
+        styleButton(listenButton, true);
+        listenButton.setOnClickListener(v -> startVoiceMode());
+        Button pauseVoice = new Button(this);
+        pauseVoice.setText("■ रोकें");
+        styleButton(pauseVoice, false);
+        pauseVoice.setOnClickListener(v -> stopVoiceMode());
+        LinearLayout.LayoutParams voiceButtonParams = new LinearLayout.LayoutParams(0, dp(48), 1);
+        voiceButtonParams.setMargins(dp(4), 0, dp(4), 0);
+        voiceControls.addView(listenButton, voiceButtonParams);
+        voiceControls.addView(pauseVoice, voiceButtonParams);
+        rootLayout.addView(voiceControls, new LinearLayout.LayoutParams(-1, dp(52)));
 
         LinearLayout dashboard = new LinearLayout(this);
         dashboard.setOrientation(LinearLayout.VERTICAL);
@@ -939,20 +958,39 @@ private Runnable timerRunnable;
     }
 
     private void handleWakePhrase(String recognised) {
-        String text = recognised == null ? "" : recognised.trim();
-        String command = text.replaceFirst("(?i)^(आरोही|अरोही|arohi)[,\\s।!:-]*", "").trim();
-        if (command.equals(text)) {
-            setVoiceStatus("‘आरोही’ कहकर बुलाएँ।");
-            scheduleWakeListening(450);
-            return;
-        }
+        String command = recognised == null ? "" : recognised.trim();
         if (command.isEmpty()) {
-            setVoiceStatus("जी सर, बोलिए।");
-            speak("जी सर, बोलिए।");
+            if (wakeListening) scheduleWakeListening(500);
             return;
         }
+        addLine("आप", command);
         setVoiceStatus("आपकी बात समझ रही हूँ…");
         handleCommand(command);
+    }
+
+    private void startVoiceMode() {
+        if (prefs.getBoolean("arohi_emergency_stop", false)) {
+            setVoiceStatus("Owner Emergency Stop सक्रिय है।");
+            return;
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO);
+            return;
+        }
+        wakeListening = true;
+        setVoiceStatus("🎙 वॉइस मोड चालू — बिना wake-word के बोलें।");
+        startListening();
+    }
+
+    private void stopVoiceMode() {
+        wakeListening = false;
+        mainHandler.removeCallbacksAndMessages(null);
+        if (recognizer != null) {
+            try { recognizer.cancel(); recognizer.destroy(); } catch (Exception ignored) { }
+            recognizer = null;
+        }
+        if (tts != null) tts.stop();
+        setVoiceStatus("वॉइस मोड बंद है। शुरू करने के लिए 🎙 बटन दबाएँ।");
     }
 
     private void startListening() {
@@ -967,7 +1005,7 @@ private Runnable timerRunnable;
         if (recognizer != null) recognizer.destroy();
         recognizer = SpeechRecognizer.createSpeechRecognizer(this);
         recognizer.setRecognitionListener(new RecognitionListener() {
-            @Override public void onReadyForSpeech(Bundle p) { setVoiceStatus("🎙 सुन रही हूँ — पहले ‘आरोही’ कहें।"); }
+            @Override public void onReadyForSpeech(Bundle p) { setVoiceStatus("🎙 सुन रही हूँ — आप सीधे बोल सकते हैं।"); }
             @Override public void onBeginningOfSpeech() {}
             @Override public void onRmsChanged(float r) {}
             @Override public void onBufferReceived(byte[] b) {}
@@ -978,14 +1016,19 @@ private Runnable timerRunnable;
                 if (results != null && !results.isEmpty()) handleWakePhrase(results.get(0));
                 else if (wakeListening) scheduleWakeListening(500);
             }
-            @Override public void onPartialResults(Bundle b) {}
+            @Override public void onPartialResults(Bundle b) {
+                ArrayList<String> partial = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                if (partial != null && !partial.isEmpty() && wakeListening) {
+                    setVoiceStatus("आप: " + partial.get(0));
+                }
+            }
             @Override public void onEvent(int t, Bundle p) {}
         });
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN");
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "hi-IN");
-        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
         try { recognizer.startListening(i); }
         catch (Exception e) { if (wakeListening) scheduleWakeListening(1200); }
     }
@@ -1680,15 +1723,14 @@ private String sendToAI(String question) throws Exception {
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
         if (requestCode == REQ_AUDIO && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
-            requestNotificationPermissionThenStart();
+            setVoiceStatus("माइक्रोफोन अनुमति मिल गई। 🎙 वॉइस मोड शुरू करें।");
         } else if (requestCode == REQ_AUDIO) {
             Toast.makeText(this, "आवाज़ के लिए माइक्रोफोन अनुमति जरूरी है।", Toast.LENGTH_LONG).show();
         } else if (requestCode == REQ_NOTIFICATIONS) {
             if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
-                startArohiVoiceService();
+                setVoiceStatus("🎙 वॉइस मोड शुरू करने के लिए बटन दबाएँ।");
             } else {
-                Toast.makeText(this, "सूचना अनुमति नहीं मिली। आवाज़ सेवा शुरू होगी, लेकिन नोटिफिकेशन दिखना सीमित हो सकता है।", Toast.LENGTH_LONG).show();
-                startArohiVoiceService();
+                setVoiceStatus("🎙 वॉइस मोड शुरू करने के लिए बटन दबाएँ।");
             }
         }
     }
