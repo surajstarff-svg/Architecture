@@ -22,6 +22,12 @@ class AndroidScreenVisionContract(unittest.TestCase):
         self.assertIn("onNewIntent(Intent intent)", MAIN)
         self.assertIn("handleVisionLaunchIntent(intent)", MAIN)
 
+    def test_typed_chat_screen_command_uses_screen_permission_flow(self):
+        self.assertIn("visionScreenAwaitingConsent = true", MAIN)
+        self.assertIn("if (visionScreenAwaitingConsent)", MAIN)
+        self.assertIn("launchScreenCapturePermission()", MAIN)
+        self.assertNotIn("स्क्रीन देखने की सुविधा Android की अलग सुरक्षित Screen Capture अनुमति और MediaProjection प्रक्रिया से जोड़ी जानी बाकी है", MAIN)
+
     def test_android_system_projection_prompt_is_required(self):
         self.assertIn("createScreenCaptureIntent()", MAIN)
         self.assertIn("REQ_VISION_SCREEN", MAIN)
