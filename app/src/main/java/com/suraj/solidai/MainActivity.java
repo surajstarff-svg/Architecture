@@ -7,6 +7,9 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.util.Base64;
+import android.provider.MediaStore;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -56,6 +59,9 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity implements TextToSpeech.OnInitListener {
     private static final int REQ_AUDIO = 41;
     private static final int REQ_NOTIFICATIONS = 42;
+    private static final int REQ_VISION_CAMERA = 73;
+    private boolean visionAwaitingConsent = false;
+    private String visionPrompt = "इस तस्वीर में क्या दिखाई दे रहा है?";
     private TextView chat;
     private EditText input;
     private SpeechRecognizer recognizer;
@@ -1039,6 +1045,31 @@ private Runnable timerRunnable;
         String q = raw.toLowerCase(Locale.ROOT).trim();
         addLine("आप", raw);
 
+        if (visionAwaitingConsent) {
+            if (q.matches(".*(हाँ|हां|जी हाँ|जी हां|yes|अनुमति देता हूँ|अनुमति है).*")) {
+                visionAwaitingConsent = false;
+                launchVisionCamera();
+                return;
+            }
+            if (q.matches(".*(नहीं|ना|no|रद्द|मत करो).*")) {
+                visionAwaitingConsent = false;
+                reply("ठीक है सर, कैमरा अनुरोध रद्द कर दिया है।");
+                return;
+            }
+            reply("कृपया साफ बताइए—हाँ, अनुमति है या नहीं, अनुमति नहीं है।");
+            return;
+        }
+        if (q.contains("कैमरा") && (q.contains("देख") || q.contains("चालू") || q.contains("फोटो") || q.contains("तस्वीर"))) {
+            visionPrompt = raw;
+            visionAwaitingConsent = true;
+            reply("जी सर। क्या आप कैमरा खोलकर एक तस्वीर लेने और उसे AI से विश्लेषित कराने की अनुमति देते हैं? कृपया हाँ या नहीं कहें।");
+            return;
+        }
+        if (q.contains("स्क्रीन") && (q.contains("देख") || q.contains("शेयर") || q.contains("पढ़"))) {
+            reply("स्क्रीन देखने की सुविधा Android की अलग सुरक्षित Screen Capture अनुमति और MediaProjection प्रक्रिया से जोड़ी जानी बाकी है। अभी मैं स्क्रीन कैप्चर नहीं करूँगी।");
+            return;
+        }
+
         if (q.contains("मेरा नाम") && !q.contains("क्या") && (q.contains("याद रखना") || q.contains("याद रखो"))) {
             java.util.regex.Matcher nameMatcher =
                     java.util.regex.Pattern.compile("मेरा नाम\\s+(.+?)\\s+है").matcher(raw);
@@ -1428,6 +1459,95 @@ private String sendToAI(String question) throws Exception {
         Intent service = new Intent(this, ArohiVoiceService.class);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(service);
         else startService(service);
+    }
+
+
+    private void launchVisionCamera() {
+        Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+        if (camera.resolveActivity(getPackageManager()) == null) {
+            reply("इस फोन में कैमरा ऐप उपलब्ध नहीं है।");
+            return;
+        }
+        try {
+            startActivityForResult(camera, REQ_VISION_CAMERA);
+        } catch (Exception error) {
+            reply("कैमरा खोलना संभव नहीं हुआ।");
+        }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_VISION_CAMERA) return;
+        if (resultCode != RESULT_OK || data == null || data.getExtras() == null) {
+            reply("तस्वीर नहीं ली गई। कोई फोटो अपलोड नहीं की गई।");
+            return;
+        }
+        Object image = data.getExtras().get("data");
+        if (!(image instanceof Bitmap)) {
+            reply("कैमरा ऐप ने तस्वीर उपलब्ध नहीं कराई।");
+            return;
+        }
+        java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+        ((Bitmap) image).compress(Bitmap.CompressFormat.JPEG, 82, output);
+        byte[] imageBytes = output.toByteArray();
+        if (imageBytes.length == 0 || imageBytes.length > 4_000_000) {
+            reply("तस्वीर का आकार सुरक्षित सीमा से बाहर है।");
+            return;
+        }
+        if (prefs.getString("device_token", "").isEmpty()) {
+            reply("पहले अपने Owner Android Token से इस डिवाइस को जोड़ें।");
+            return;
+        }
+        addLine("Arohi AI", "तस्वीर का सुरक्षित विश्लेषण कर रही हूँ…");
+        networkExecutor.execute(() -> {
+            String answer;
+            try {
+                answer = sendVisionImage(imageBytes, visionPrompt);
+            } catch (Exception error) {
+                answer = "तस्वीर का विश्लेषण नहीं हो पाया। " + error.getMessage();
+            }
+            final String result = answer;
+            mainHandler.post(() -> {
+                if (!isFinishing()) reply(result);
+            });
+        });
+    }
+
+    private String sendVisionImage(byte[] imageBytes, String prompt) throws Exception {
+        HttpURLConnection connection = null;
+        try {
+            URL url = new URL("https://solid-ai-api.surajstarff.workers.dev/api/vision");
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(15000);
+            connection.setReadTimeout(45000);
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+            connection.setRequestProperty("Authorization", "Bearer " + prefs.getString("device_token", ""));
+            JSONObject payload = new JSONObject();
+            payload.put("consent", true);
+            payload.put("mimeType", "image/jpeg");
+            payload.put("imageBase64", Base64.encodeToString(imageBytes, Base64.NO_WRAP));
+            payload.put("prompt", prompt == null ? "" : prompt.substring(0, Math.min(prompt.length(), 1000)));
+            try (OutputStream stream = connection.getOutputStream()) {
+                stream.write(payload.toString().getBytes("UTF-8"));
+            }
+            int status = connection.getResponseCode();
+            InputStream response = status >= 200 && status < 300 ? connection.getInputStream() : connection.getErrorStream();
+            if (response == null) throw new Exception("सर्वर से जवाब नहीं मिला।");
+            StringBuilder text = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(response, "UTF-8"))) {
+                String line;
+                while ((line = reader.readLine()) != null) text.append(line);
+            }
+            JSONObject result = new JSONObject(text.toString());
+            if (status < 200 || status >= 300 || !result.optBoolean("ok", false)) {
+                throw new Exception(result.optString("error", "Vision server error"));
+            }
+            return result.optString("reply", "तस्वीर का विश्लेषण पूरा हुआ।");
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
     }
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
