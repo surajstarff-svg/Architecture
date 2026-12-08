@@ -395,22 +395,20 @@ export default {
         const timeout = setTimeout(() => controller.abort(), 28000);
         let employeeResults = [];
         try {
-          for (const task of tasks) {
+          const specialistGuidance = {
+            social_media: "SPECIALIST ROLE: Social Media Agent. Create original platform-appropriate comment, caption, reply, hashtag, and content-calendar drafts. Never publish, comment, follow, subscribe, or send messages.",
+            video: "SPECIALIST ROLE: Video Creation Agent. Produce original video concepts, scripts, shot lists, storyboards, voiceover drafts, and editing instructions. Do not claim to render or export a video file.",
+            research: "SPECIALIST ROLE: Research & Trends Agent. Separate verified supplied facts from general-knowledge ideas; clearly label anything that needs current web verification. Do not claim live trend research.",
+            android: "SPECIALIST ROLE: Android Assistant Agent. Produce safe Android troubleshooting and product guidance. Do not control the device, inspect private screen content, or change settings.",
+            general: "SPECIALIST ROLE: General Support Agent. Complete the assigned bounded text task and identify dependencies for the manager."
+          };
+          // Run the independent specialist tasks concurrently, but wait for every
+          // task to settle before changing batch state or performing manager review.
+          const settledTasks = await Promise.allSettled(tasks.map(async (task) => {
             const currentStop = await env.DB.prepare("SELECT enabled FROM arohi_feature_flags WHERE feature_key = 'emergency_stop' LIMIT 1").first();
-            if (currentStop?.enabled) {
-              await env.DB.prepare("UPDATE arohi_tasks SET status = 'cancelled', execution_error = 'Cancelled by CEO Emergency Stop.', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE manager_batch_id = ? AND owner_id = ? AND status IN ('queued','in_progress')").bind(batchId, ownerId).run();
-              await env.DB.prepare("UPDATE arohi_manager_runs SET status = 'cancelled', execution_error = 'CEO Emergency Stop activated.', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE batch_id = ? AND owner_id = ?").bind(batchId, ownerId).run();
-              return json({ ok: false, error: "CEO Emergency Stop सक्रिय हो गया। टीम का काम रोक दिया गया।" }, 423, headers);
-            }
+            if (currentStop?.enabled) throw new Error("CEO Emergency Stop activated.");
             const claimed = await env.DB.prepare("UPDATE arohi_tasks SET status = 'in_progress', execution_error = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE task_id = ? AND owner_id = ? AND manager_batch_id = ? AND status = 'queued' RETURNING task_id").bind(task.task_id, ownerId, batchId).first();
             if (!claimed) throw new Error("A subtask could not be claimed safely.");
-            const specialistGuidance = {
-              social_media: "SPECIALIST ROLE: Social Media Agent. Create original platform-appropriate comment, caption, reply, hashtag, and content-calendar drafts. Never publish, comment, follow, subscribe, or send messages.",
-              video: "SPECIALIST ROLE: Video Creation Agent. Produce original video concepts, scripts, shot lists, storyboards, voiceover drafts, and editing instructions. Do not claim to render or export a video file.",
-              research: "SPECIALIST ROLE: Research & Trends Agent. Separate verified supplied facts from general-knowledge ideas; clearly label anything that needs current web verification. Do not claim live trend research.",
-              android: "SPECIALIST ROLE: Android Assistant Agent. Produce safe Android troubleshooting and product guidance. Do not control the device, inspect private screen content, or change settings.",
-              general: "SPECIALIST ROLE: General Support Agent. Complete the assigned bounded text task and identify dependencies for the manager."
-            };
             const department = String(task.employee_department || "general").toLowerCase();
             const employeePrompt = [
               "You are a specialized Arohi AI employee completing one bounded text-only subtask.",
@@ -435,9 +433,13 @@ export default {
             if (!upstream.ok) throw new Error("An employee task failed with HTTP " + upstream.status + ".");
             const result = extractReply(payload);
             if (!result) throw new Error("An employee returned an empty result.");
-            employeeResults.push({ task_id: task.task_id, title: task.title, employee: task.employee_name || "Arohi General Employee", department: task.employee_department || "general", result });
-            await env.DB.prepare("UPDATE arohi_tasks SET status = 'completed', result_text = ?, execution_error = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE task_id = ? AND owner_id = ? AND manager_batch_id = ? AND status = 'in_progress'").bind(result.slice(0, 10000), task.task_id, ownerId, batchId).run();
-          }
+            const saved = await env.DB.prepare("UPDATE arohi_tasks SET status = 'completed', result_text = ?, execution_error = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE task_id = ? AND owner_id = ? AND manager_batch_id = ? AND status = 'in_progress' RETURNING task_id").bind(result.slice(0, 10000), task.task_id, ownerId, batchId).first();
+            if (!saved) throw new Error("A specialist result could not be saved safely.");
+            return { task_id: task.task_id, title: task.title, employee: task.employee_name || "Arohi General Employee", department: task.employee_department || "general", result };
+          }));
+          const failedTask = settledTasks.find(item => item.status === "rejected");
+          if (failedTask) throw failedTask.reason;
+          employeeResults = settledTasks.map(item => item.value);
           const afterStop = await env.DB.prepare("SELECT enabled FROM arohi_feature_flags WHERE feature_key = 'emergency_stop' LIMIT 1").first();
           if (afterStop?.enabled) {
             await env.DB.prepare("UPDATE arohi_manager_runs SET status = 'cancelled', execution_error = 'CEO Emergency Stop activated before manager review.', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE batch_id = ? AND owner_id = ?").bind(batchId, ownerId).run();
