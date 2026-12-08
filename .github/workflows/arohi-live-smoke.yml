@@ -38,6 +38,7 @@ jobs:
             if (h.aiConfigured !== true) throw new Error("Gemini API key is not configured in the deployed Worker");
             if (h.databaseConfigured !== true) throw new Error("D1 database binding is not configured");
             if (typeof h.model !== "string" || !h.model) throw new Error("Chat model is not reported");
+            if (typeof h.visionModel !== "string" || !h.visionModel) throw new Error("Vision model fallback is not reported");
             console.log(JSON.stringify({
               ok: h.ok,
               service: h.service,
