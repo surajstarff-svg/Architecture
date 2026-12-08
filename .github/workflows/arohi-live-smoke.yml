@@ -1,0 +1,71 @@
+name: Arohi Live Backend Smoke Test
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "worker/src/**"
+      - "worker/migrations/**"
+      - "wrangler.toml"
+      - ".github/workflows/arohi-live-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arohi-live-backend-smoke
+  cancel-in-progress: false
+
+jobs:
+  live-backend:
+    name: Verify deployed Worker and Gemini response
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check deployed Worker health and required bindings
+        id: health
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 20 \
+            https://solid-ai-api.surajstarff.workers.dev/health \
+            -o /tmp/arohi-health.json
+          node -e '
+            const fs = require("fs");
+            const h = JSON.parse(fs.readFileSync("/tmp/arohi-health.json", "utf8"));
+            if (h.ok !== true) throw new Error("Worker health endpoint did not report ok=true");
+            if (h.aiConfigured !== true) throw new Error("Gemini API key is not configured in the deployed Worker");
+            if (h.databaseConfigured !== true) throw new Error("D1 database binding is not configured");
+            if (typeof h.model !== "string" || !h.model) throw new Error("Chat model is not reported");
+            console.log(JSON.stringify({
+              ok: h.ok,
+              service: h.service,
+              aiConfigured: h.aiConfigured,
+              databaseConfigured: h.databaseConfigured,
+              visionModelConfigured: h.visionModelConfigured,
+              model: h.model,
+              visionModel: h.visionModel
+            }, null, 2));
+          '
+
+      - name: Send one minimal live Gemini chat request
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const response = await fetch("https://solid-ai-api.surajstarff.workers.dev/api/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              message: "Reply with exactly this text and nothing else: AROHI_LIVE_CHECK_OK"
+            }),
+            signal: AbortSignal.timeout(45000)
+          });
+          const body = await response.json().catch(() => ({}));
+          if (!response.ok || body.ok !== true || typeof body.reply !== "string" || !body.reply.trim()) {
+            throw new Error("Live Gemini chat failed: HTTP " + response.status + " — " + (body.error || "empty reply"));
+          }
+          console.log("Live Gemini chat: PASS");
+          console.log("Reply received: " + body.reply.trim().slice(0, 160));
+          NODE
