@@ -1560,14 +1560,6 @@ private String sendToAI(String question) throws Exception {
         else registerReceiver(screenVisionReceiver, filter);
     }
 
-    @Override protected void onDestroy() {
-        if (screenVisionReceiver != null) {
-            try { unregisterReceiver(screenVisionReceiver); } catch (Exception ignored) { }
-            screenVisionReceiver = null;
-        }
-        super.onDestroy();
-    }
-
     private void launchVisionCamera() {
         Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
         if (camera.resolveActivity(getPackageManager()) == null) {
@@ -1698,6 +1690,10 @@ private String sendToAI(String question) throws Exception {
     }
 
     @Override protected void onDestroy() {
+        if (screenVisionReceiver != null) {
+            try { unregisterReceiver(screenVisionReceiver); } catch (Exception ignored) { }
+            screenVisionReceiver = null;
+        }
         if (timerRunnable != null) mainHandler.removeCallbacks(timerRunnable);
         if (recognizer != null) recognizer.destroy();
         if (tts != null) tts.shutdown();
