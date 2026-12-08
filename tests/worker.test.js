@@ -700,9 +700,15 @@ test("Arohi Manager runs assigned employee subtasks and returns a reviewed resul
   };
   const originalFetch = globalThis.fetch;
   let calls = 0;
+  let activeCalls = 0;
+  let maxConcurrentCalls = 0;
   globalThis.fetch = async () => {
-    calls++;
-    const text = calls === 1 ? "परिचय का पहला ड्राफ्ट।" : calls === 2 ? "भाषा सरल और स्पष्ट है।" : "दोनों कर्मचारियों के परिणाम जाँचे गए। परिचय तैयार है।";
+    const callNumber = ++calls;
+    activeCalls++;
+    maxConcurrentCalls = Math.max(maxConcurrentCalls, activeCalls);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    activeCalls--;
+    const text = callNumber === 1 ? "परिचय का पहला ड्राफ्ट।" : callNumber === 2 ? "भाषा सरल और स्पष्ट है।" : "दोनों कर्मचारियों के परिणाम जाँचे गए। परिचय तैयार है।";
     return new Response(JSON.stringify({candidates:[{content:{parts:[{text}]}}]}),{status:200});
   };
   try {
@@ -717,6 +723,7 @@ test("Arohi Manager runs assigned employee subtasks and returns a reviewed resul
     assert.equal(result.tasks.length,2);
     assert.match(result.review,/दोनों कर्मचारियों/);
     assert.equal(calls,3);
+    assert.ok(maxConcurrentCalls >= 2, "specialist employee calls should overlap instead of running sequentially");
     assert.ok(writes.some(x=>x.sql.includes("status = 'completed'") && x.args[0] === "परिचय का पहला ड्राफ्ट।"));
     assert.ok(writes.some(x=>x.sql.includes("manager.run_completed")));
   } finally {
