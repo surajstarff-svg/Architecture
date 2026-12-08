@@ -433,8 +433,7 @@ export default {
             if (!upstream.ok) throw new Error("An employee task failed with HTTP " + upstream.status + ".");
             const result = extractReply(payload);
             if (!result) throw new Error("An employee returned an empty result.");
-            const saved = await env.DB.prepare("UPDATE arohi_tasks SET status = 'completed', result_text = ?, execution_error = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE task_id = ? AND owner_id = ? AND manager_batch_id = ? AND status = 'in_progress' RETURNING task_id").bind(result.slice(0, 10000), task.task_id, ownerId, batchId).first();
-            if (!saved) throw new Error("A specialist result could not be saved safely.");
+            await env.DB.prepare("UPDATE arohi_tasks SET status = 'completed', result_text = ?, execution_error = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE task_id = ? AND owner_id = ? AND manager_batch_id = ? AND status = 'in_progress'").bind(result.slice(0, 10000), task.task_id, ownerId, batchId).run();
             return { task_id: task.task_id, title: task.title, employee: task.employee_name || "Arohi General Employee", department: task.employee_department || "general", result };
           }));
           const failedTask = settledTasks.find(item => item.status === "rejected");
