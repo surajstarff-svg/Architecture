@@ -18,6 +18,10 @@ class AndroidScreenVisionContract(unittest.TestCase):
         self.assertIn("ACTION_VISION_SCREEN", VOICE)
         self.assertIn("ACTION_VISION_CAMERA", VOICE)
 
+    def test_voice_intent_reaches_already_open_activity(self):
+        self.assertIn("onNewIntent(Intent intent)", MAIN)
+        self.assertIn("handleVisionLaunchIntent(intent)", MAIN)
+
     def test_android_system_projection_prompt_is_required(self):
         self.assertIn("createScreenCaptureIntent()", MAIN)
         self.assertIn("REQ_VISION_SCREEN", MAIN)
