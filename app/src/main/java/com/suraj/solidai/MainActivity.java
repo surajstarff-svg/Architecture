@@ -35,6 +35,7 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -772,44 +773,16 @@ private Runnable timerRunnable;
 
         voiceStatus.setText("‘आरोही’ कहकर बोलें — कोई बटन दबाने की जरूरत नहीं");
 
-        FrameLayout globalOrb = new FrameLayout(this);
-        globalOrb.setContentDescription("Solid AI glowing assistant orb");
-        GradientDrawable globe = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                new int[]{Color.rgb(206, 255, 255), Color.rgb(45, 159, 239), Color.rgb(20, 45, 122), Color.rgb(8, 15, 48)});
-        globe.setShape(GradientDrawable.OVAL);
-        globe.setStroke(dp(2), Color.rgb(164, 244, 255));
-        globalOrb.setBackground(globe);
-        globalOrb.setElevation(dp(20));
-
-        // Layered highlights create a richer glass-orb effect without a heavy 3D engine.
-        TextView outerHalo = label("◉", 86, Color.rgb(105, 225, 255));
-        outerHalo.setGravity(Gravity.CENTER);
-        outerHalo.setAlpha(0.36f);
-        outerHalo.setShadowLayer(dp(12), 0, 0, Color.rgb(54, 191, 255));
-        globalOrb.addView(outerHalo, new FrameLayout.LayoutParams(-1, -1));
-
-        TextView globeLines = label("◎", 53, Color.rgb(182, 249, 255));
-        globeLines.setGravity(Gravity.CENTER);
-        globeLines.setAlpha(0.58f);
-        globalOrb.addView(globeLines, new FrameLayout.LayoutParams(-1, -1));
-
-        TextView monogram = label("A", 39, Color.WHITE);
-        monogram.setTypeface(Typeface.SERIF, Typeface.BOLD_ITALIC);
-        monogram.setGravity(Gravity.CENTER);
-        monogram.setShadowLayer(dp(11), 0, 0, Color.rgb(65, 218, 255));
-        globalOrb.addView(monogram, new FrameLayout.LayoutParams(-1, -1));
-
-        TextView orbit = label("◯", 82, Color.rgb(255, 224, 151));
-        orbit.setGravity(Gravity.CENTER);
-        orbit.setRotation(-24f);
-        orbit.setShadowLayer(dp(8), 0, 0, Color.rgb(91, 207, 255));
-        FrameLayout.LayoutParams orbitParams = new FrameLayout.LayoutParams(dp(102), dp(48), Gravity.CENTER);
-        globalOrb.addView(orbit, orbitParams);
-
-        LinearLayout.LayoutParams orbParams = new LinearLayout.LayoutParams(dp(88), dp(88));
-        orbParams.gravity = Gravity.CENTER;
-        orbParams.setMargins(0, dp(2), 0, dp(4));
-        rootLayout.addView(globalOrb, orbParams);
+        ImageView brandLogo = new ImageView(this);
+        brandLogo.setImageResource(R.drawable.solid_ai_logo);
+        brandLogo.setContentDescription("Solid AI gold A logo");
+        brandLogo.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        brandLogo.setBackgroundColor(Color.TRANSPARENT);
+        brandLogo.setElevation(dp(12));
+        LinearLayout.LayoutParams logoParams = new LinearLayout.LayoutParams(dp(88), dp(88));
+        logoParams.gravity = Gravity.CENTER;
+        logoParams.setMargins(0, dp(2), 0, dp(4));
+        rootLayout.addView(brandLogo, logoParams);
 
         LinearLayout dashboard = new LinearLayout(this);
         dashboard.setOrientation(LinearLayout.VERTICAL);
