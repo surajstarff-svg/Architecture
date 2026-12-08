@@ -114,6 +114,12 @@ private Runnable timerRunnable;
         }
     }
 
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleVisionLaunchIntent(intent);
+    }
+
     private void showPersonalSetup() {
         EditText nameInput = new EditText(this);
         nameInput.setSingleLine(true);
