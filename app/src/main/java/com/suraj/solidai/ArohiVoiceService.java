@@ -43,6 +43,8 @@ public class ArohiVoiceService extends Service implements TextToSpeech.OnInitLis
     private boolean active = false;
     private boolean waitingForReply = false;
     private boolean awaitingCommand = false;
+    private boolean visionAwaitingConsent = false;
+    private String visionPrompt = "इस तस्वीर में क्या दिखाई दे रहा है?";
     private JSONArray history = new JSONArray();
 
     @Override public void onCreate() {
@@ -143,6 +145,43 @@ public class ArohiVoiceService extends Service implements TextToSpeech.OnInitLis
 
     private void processRecognized(String heard) {
         String text = heard == null ? "" : heard.trim();
+        String lower = text.toLowerCase(Locale.ROOT);
+        if (visionAwaitingConsent) {
+            if (lower.matches(".*(हाँ|हां|जी हाँ|जी हां|yes|अनुमति देता हूँ|अनुमति है).*")) {
+                visionAwaitingConsent = false;
+                Intent vision = new Intent(this, MainActivity.class);
+                vision.setAction("com.suraj.solidai.ACTION_VISION_CAMERA");
+                vision.putExtra("vision_prompt", visionPrompt);
+                vision.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                try {
+                    startActivity(vision);
+                } catch (Exception error) {
+                    speak("जी सर, कैमरा खोलने के लिए कृपया Arohi ऐप स्क्रीन पर खोलें।");
+                }
+                return;
+            }
+            if (lower.matches(".*(नहीं|ना|no|रद्द|मत करो).*")) {
+                visionAwaitingConsent = false;
+                speak("ठीक है सर, कैमरा अनुरोध रद्द कर दिया है।");
+                return;
+            }
+            speak("कृपया साफ बताइए—हाँ, अनुमति है या नहीं, अनुमति नहीं है।");
+            return;
+        }
+        String wakeCommand = text.replaceFirst("(?i)^(आरोही|अरोही|arohi)[,\\s।!:-]*", "").trim();
+        String wakeLower = wakeCommand.toLowerCase(Locale.ROOT);
+        if (!wakeCommand.equals(text) && wakeLower.contains("कैमरा")
+                && (wakeLower.contains("देख") || wakeLower.contains("चालू") || wakeLower.contains("फोटो") || wakeLower.contains("तस्वीर"))) {
+            visionPrompt = wakeCommand;
+            visionAwaitingConsent = true;
+            speak("जी सर। क्या आप कैमरा खोलकर एक तस्वीर लेने और उसे AI से विश्लेषित कराने की अनुमति देते हैं? कृपया हाँ या नहीं कहें।");
+            return;
+        }
+        if (!wakeCommand.equals(text) && wakeLower.contains("स्क्रीन")
+                && (wakeLower.contains("देख") || wakeLower.contains("शेयर") || wakeLower.contains("पढ़"))) {
+            speak("स्क्रीन देखने की Android सुरक्षित अनुमति प्रक्रिया अभी पूरी नहीं हुई है। मैं स्क्रीन कैप्चर नहीं करूँगी।");
+            return;
+        }
         if (awaitingCommand) {
             awaitingCommand = false;
             if (!text.isEmpty()) askAI(text);
