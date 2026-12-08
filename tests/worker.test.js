@@ -2,23 +2,35 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../worker/src/index.js";
 
-test("health endpoint reports service status without exposing secrets", async () => {
+test("health endpoint reports safe service and configuration diagnostics without exposing secrets", async () => {
   const response = await worker.fetch(new Request("https://example.test/health"), {});
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { ok: true, service: "arohi-ai-api", aiConfigured: false, model: "gemini-3.5-flash-lite" });
+  const body = await response.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.service, "arohi-ai-api");
+  assert.equal(body.aiConfigured, false);
+  assert.equal(body.databaseConfigured, false);
+  assert.equal(body.visionModelConfigured, false);
+  assert.equal(body.model, "gemini-3.5-flash-lite");
+  assert.equal(body.visionModel, "gemini-2.5-flash");
+  assert.equal(JSON.stringify(body).includes("test-only-secret"), false);
 });
 
-test("health endpoint reports only whether the server-side key is configured", async () => {
+test("health endpoint reports configured bindings and model names without exposing key values", async () => {
   const response = await worker.fetch(new Request("https://example.test/health"), {
-    GEMINI_API_KEY: "test-only-secret"
+    GEMINI_API_KEY: "test-only-secret",
+    GEMINI_MODEL: "gemini-test-chat",
+    GEMINI_VISION_MODEL: "gemini-test-vision",
+    DB: {}
   });
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), {
-    ok: true,
-    service: "arohi-ai-api",
-    aiConfigured: true,
-    model: "gemini-3.5-flash-lite"
-  });
+  const body = await response.json();
+  assert.equal(body.aiConfigured, true);
+  assert.equal(body.databaseConfigured, true);
+  assert.equal(body.visionModelConfigured, true);
+  assert.equal(body.model, "gemini-test-chat");
+  assert.equal(body.visionModel, "gemini-test-vision");
+  assert.equal(JSON.stringify(body).includes("test-only-secret"), false);
 });
 
 test("unknown routes return 404", async () => {
