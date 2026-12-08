@@ -59,5 +59,13 @@ class AndroidScreenVisionContract(unittest.TestCase):
         self.assertIn("SCREEN_VISION_RESULT", SERVICE)
         self.assertIn("SCREEN_VISION_RESULT", MAIN)
 
+    def test_android_time_and_date_use_india_timezone(self):
+        self.assertIn('TimeZone.getTimeZone("Asia/Kolkata")', MAIN)
+        self.assertIn('Calendar.getInstance(TimeZone.getTimeZone("Asia/Kolkata")', MAIN)
+        self.assertIn('indiaDateFormat("hh:mm a")', MAIN)
+
+    def test_android_ai_answers_remove_markdown_asterisks(self):
+        self.assertIn('.replace("*", "")', MAIN)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

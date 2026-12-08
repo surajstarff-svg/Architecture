@@ -45,6 +45,7 @@ import java.util.ArrayList;
 import java.util.Date;
 import java.util.Calendar;
 import java.util.Locale;
+import java.util.TimeZone;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -1011,7 +1012,7 @@ private Runnable timerRunnable;
     private String cleanAnswer(String text) {
         return text.replace("SOLID AI", "Arohi AI")
                 .replace("Solid AI", "Arohi AI")
-                .replace("**", "")
+                .replace("*", "")
                 .replace("__", "")
                 .replace("`", "")
                 .replaceAll("(?m)^#{1,6}\\s*", "")
@@ -1024,20 +1025,26 @@ private Runnable timerRunnable;
         speak(clean);
     }
 
+    private SimpleDateFormat indiaDateFormat(String pattern) {
+        SimpleDateFormat format = new SimpleDateFormat(pattern, new Locale("hi", "IN"));
+        format.setTimeZone(TimeZone.getTimeZone("Asia/Kolkata"));
+        return format;
+    }
+
     private String timeAnswer(String text) {
         String n = text.toLowerCase(Locale.ROOT).replace("़", "").trim();
-        if (n.matches(".*(कितने बजे|कितना बजा|कितना टाइम|टाइम क्या|समय क्या|अभी टाइम|अभी कितने बजे|समय|टाइम).*")) {
-            return "अभी समय है " + new SimpleDateFormat("hh:mm a", new Locale("hi", "IN")).format(new Date());
+        if (n.matches(".*(कितने बजे|कितना बजा|कितना टाइम|टाइम क्या|समय क्या|क्या समय|क्या टाइम|अभी टाइम|अभी कितने बजे|what time).*")) {
+            return "अभी समय है " + indiaDateFormat("hh:mm a").format(new Date());
         }
-        if (n.matches(".*(तारीख|आज कौन सा दिन|आज कौनसा दिन|कौन सा वार).*")) {
-            return "आज " + new SimpleDateFormat("EEEE, d MMMM yyyy", new Locale("hi", "IN")).format(new Date()) + " है।";
+        if (n.matches(".*(तारीख|आज कौन सा दिन|आज कौनसा दिन|कौन सा वार|what.*date).*")) {
+            return "आज " + indiaDateFormat("EEEE, d MMMM yyyy").format(new Date()) + " है।";
         }
         java.util.regex.Matcher future = java.util.regex.Pattern.compile("(\\d+)\\s*दिन(?:ों)?\\s*(?:के\\s*)?बाद").matcher(n);
         if (future.find()) {
             int days = Integer.parseInt(future.group(1));
-            Calendar date = Calendar.getInstance();
+            Calendar date = Calendar.getInstance(TimeZone.getTimeZone("Asia/Kolkata"), new Locale("hi", "IN"));
             date.add(Calendar.DAY_OF_YEAR, days);
-            return days + " दिन बाद " + new SimpleDateFormat("EEEE, d MMMM yyyy", new Locale("hi", "IN")).format(date.getTime()) + " होगा।";
+            return days + " दिन बाद " + indiaDateFormat("EEEE, d MMMM yyyy").format(date.getTime()) + " होगा।";
         }
         return null;
     }
