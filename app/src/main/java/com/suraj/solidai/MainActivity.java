@@ -147,7 +147,7 @@ private Runnable timerRunnable;
     }
 
     private void showSettingsDialog() {
-        String[] items = new String[]{"👑 Owner Security Control", "वॉइस और वेक-वर्ड", "मैनेजर और कर्मचारी", "कंपनी और विभाग", "Employee Test Center", "मेमोरी और ज्ञान", "थीम बदलें", "Owner / Android डिवाइस जोड़ें", "मेरा प्रोफाइल / Personal Setup", "ऐप परमिशन और Accessibility", "Arohi Manager — काम बाँटें"};
+        String[] items = new String[]{"👑 Owner Security Control", "वॉइस और वेक-वर्ड", "मैनेजर और कर्मचारी", "कंपनी और विभाग", "Employee Test Center", "मेमोरी और ज्ञान", "थीम बदलें", "Owner / Android डिवाइस जोड़ें", "मेरा प्रोफाइल / Personal Setup", "ऐप परमिशन और Accessibility", "Arohi Manager — काम बाँटें", "कैमरा Vision अनुमति (Owner)"};
         new AlertDialog.Builder(this).setTitle("⚙ Arohi Settings").setItems(items, (dialog, which) -> {
             if (which == 0) {
                 showOwnerSecurityControl();
@@ -161,6 +161,8 @@ private Runnable timerRunnable;
                 showPersonalSetup();
             } else if (which == 10) {
                 showArohiManager();
+            } else if (which == 11) {
+                showVisionOwnerToggle();
             } else {
                 if (which == 1) showVoiceSettings();
                 else if (which == 2) showTeamManagement();
@@ -169,6 +171,53 @@ private Runnable timerRunnable;
                 else if (which == 5) showMemoryPanel();
             }
         }).setNegativeButton("बंद करें", null).show();
+    }
+
+
+    private void showVisionOwnerToggle() {
+        if (prefs.getString("device_token", "").isEmpty()) {
+            reply("पहले अपना Owner Android Token जोड़ें।");
+            return;
+        }
+        networkExecutor.execute(() -> {
+            try {
+                JSONObject response = ownerApiRequest("/api/admin/features", "GET", null);
+                JSONArray features = response.optJSONArray("features");
+                boolean enabled = false;
+                if (features != null) {
+                    for (int i = 0; i < features.length(); i++) {
+                        JSONObject item = features.optJSONObject(i);
+                        if (item != null && "vision".equals(item.optString("feature_key"))) {
+                            enabled = item.optBoolean("enabled", item.optInt("enabled", 0) == 1);
+                            break;
+                        }
+                    }
+                }
+                final boolean current = enabled;
+                mainHandler.post(() -> new AlertDialog.Builder(this)
+                        .setTitle("Owner — Vision नियंत्रण")
+                        .setMessage("Vision अभी " + (current ? "चालू" : "बंद") + " है।\\n\\nचालू करने से केवल paired device को Vision API उपयोग करने की अनुमति मिलेगी। हर कैमरा तस्वीर से पहले Arohi अलग से हाँ/नहीं पूछेगी। कैमरा ऐप में तस्वीर लेने का नियंत्रण आपके पास रहेगा।")
+                        .setPositiveButton(current ? "Vision बंद करें" : "Vision चालू करें", (d, w) -> {
+                            networkExecutor.execute(() -> {
+                                try {
+                                    ownerApiRequest("/api/admin/features", "POST",
+                                            new JSONObject().put("key", "vision").put("enabled", !current));
+                                    mainHandler.post(() -> Toast.makeText(this,
+                                            "Owner Vision अनुमति " + (!current ? "चालू" : "बंद") + " कर दी गई।",
+                                            Toast.LENGTH_LONG).show());
+                                } catch (Exception error) {
+                                    mainHandler.post(() -> Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show());
+                                }
+                            });
+                        })
+                        .setNegativeButton("रद्द करें", null).show());
+            } catch (Exception error) {
+                mainHandler.post(() -> new AlertDialog.Builder(this)
+                        .setTitle("Vision स्थिति नहीं मिल सकी")
+                        .setMessage(error.getMessage())
+                        .setPositiveButton("ठीक है", null).show());
+            }
+        });
     }
 
     private void showAppControlSetup() {
