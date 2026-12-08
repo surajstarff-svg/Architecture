@@ -51,6 +51,7 @@ public class ArohiScreenCaptureService extends Service {
     private boolean imageHandled = false;
     private final MediaProjection.Callback projectionCallback = new MediaProjection.Callback() {
         @Override public void onStop() {
+            projection = null;
             cleanup();
             stopForeground(true);
             stopSelf();
