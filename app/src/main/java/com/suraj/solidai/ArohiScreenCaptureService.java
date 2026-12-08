@@ -49,6 +49,13 @@ public class ArohiScreenCaptureService extends Service {
     private HandlerThread captureThread;
     private Handler captureHandler;
     private boolean imageHandled = false;
+    private final MediaProjection.Callback projectionCallback = new MediaProjection.Callback() {
+        @Override public void onStop() {
+            cleanup();
+            stopForeground(true);
+            stopSelf();
+        }
+    };
 
     @Override public void onCreate() {
         super.onCreate();
@@ -121,11 +128,7 @@ public class ArohiScreenCaptureService extends Service {
             int width = Math.max(1, metrics.widthPixels);
             int height = Math.max(1, metrics.heightPixels);
             imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2);
-            projection.registerCallback(new MediaProjection.Callback() {
-                @Override public void onStop() {
-                    cleanup();
-                }
-            }, captureHandler);
+            projection.registerCallback(projectionCallback, captureHandler);
             imageReader.setOnImageAvailableListener(reader -> {
                 if (imageHandled) return;
                 Image image = null;
@@ -237,7 +240,12 @@ public class ArohiScreenCaptureService extends Service {
     private void cleanup() {
         if (virtualDisplay != null) { virtualDisplay.release(); virtualDisplay = null; }
         if (imageReader != null) { imageReader.setOnImageAvailableListener(null, null); imageReader.close(); imageReader = null; }
-        if (projection != null) { projection.stop(); projection = null; }
+        if (projection != null) {
+            MediaProjection activeProjection = projection;
+            projection = null;
+            activeProjection.unregisterCallback(projectionCallback);
+            activeProjection.stop();
+        }
         if (captureThread != null) { captureThread.quitSafely(); captureThread = null; captureHandler = null; }
     }
 
