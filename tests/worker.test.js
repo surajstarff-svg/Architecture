@@ -977,3 +977,89 @@ test("external action executor always fails closed even with an authenticated ow
   assert.match(result.error, /disabled|No verified official provider adapter/i);
   assert.equal(JSON.stringify(result).includes("test"), false);
 });
+
+
+test("Vision requires fresh explicit consent before accepting an image", async () => {
+  const request = new Request("https://example.test/api/vision", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mimeType: "image/jpeg", imageBase64: "aGVsbG8=", prompt: "यह क्या है?" })
+  });
+  const response = await worker.fetch(request, {});
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /consent/i);
+});
+
+test("Vision rejects unsupported image formats", async () => {
+  const request = new Request("https://example.test/api/vision", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ consent: true, mimeType: "image/svg+xml", imageBase64: "aGVsbG8=" })
+  });
+  const response = await worker.fetch(request, {});
+  assert.equal(response.status, 415);
+});
+
+test("Vision requires an authenticated paired device", async () => {
+  const request = new Request("https://example.test/api/vision", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ consent: true, mimeType: "image/jpeg", imageBase64: "aGVsbG8=" })
+  });
+  const response = await worker.fetch(request, { DB: { prepare() { return { bind() { return this; }, async first() { return null; } }; } } });
+  assert.equal(response.status, 401);
+});
+
+test("Vision validates base64 payloads before any provider request", async () => {
+  const request = new Request("https://example.test/api/vision", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ consent: true, mimeType: "image/jpeg", imageBase64: "not base64!" })
+  });
+  const response = await worker.fetch(request, {});
+  assert.equal(response.status, 400);
+});
+
+test("Vision is sent to Gemini only when paired, enabled, and consented", async () => {
+  const originalFetch = globalThis.fetch;
+  const token = "vision-test-token";
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  const tokenHash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+  let providerRequest;
+  const DB = {
+    prepare(sql) {
+      return {
+        bind(value) {
+          this.value = value;
+          return this;
+        },
+        async first() {
+          if (sql.includes("SELECT d.id, d.owner_id")) return this.value === tokenHash ? { id: "device-1", owner_id: "primary-owner" } : null;
+          if (sql.includes("feature_key = 'emergency_stop'")) return { enabled: 0 };
+          if (sql.includes("feature_key = 'vision'")) return { enabled: 1 };
+          return null;
+        }
+      };
+    }
+  };
+  globalThis.fetch = async (url, options) => {
+    providerRequest = { url: String(url), options };
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "तस्वीर में एक किताब है।" }] } }] }), { status: 200 });
+  };
+  try {
+    const request = new Request("https://example.test/api/vision", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+      body: JSON.stringify({ consent: true, mimeType: "image/jpeg", imageBase64: "aGVsbG8=", prompt: "क्या दिख रहा है?" })
+    });
+    const response = await worker.fetch(request, { DB, GEMINI_API_KEY: "server-only-test-key" });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true, reply: "तस्वीर में एक किताब है।", model: "gemini-2.5-flash" });
+    assert.match(providerRequest.url, /gemini-2\.5-flash:generateContent$/);
+    assert.equal(providerRequest.options.headers["x-goog-api-key"], "server-only-test-key");
+    const payload = JSON.parse(providerRequest.options.body);
+    assert.deepEqual(payload.contents[0].parts[1].inlineData, { mimeType: "image/jpeg", data: "aGVsbG8=" });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
