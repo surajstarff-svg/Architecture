@@ -746,7 +746,7 @@ private Runnable timerRunnable;
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setOrientation(LinearLayout.HORIZONTAL);
 
-        TextView title = label("AROHI AI", 26, Color.rgb(117, 157, 255));
+        TextView title = label("SOLID AI", 26, Color.rgb(117, 157, 255));
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         title.setLetterSpacing(0.08f);
         header.addView(title, new LinearLayout.LayoutParams(0, dp(46), 1));
@@ -984,7 +984,6 @@ private Runnable timerRunnable;
 
     private void stopVoiceMode() {
         wakeListening = false;
-        mainHandler.removeCallbacksAndMessages(null);
         if (recognizer != null) {
             try { recognizer.cancel(); recognizer.destroy(); } catch (Exception ignored) { }
             recognizer = null;
