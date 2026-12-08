@@ -242,7 +242,7 @@ export default {
       if (url.pathname === "/api/admin/features" && request.method === "POST") {
         const body = await readJson(request, 3000);
         const key = typeof body?.key === "string" ? body.key.trim() : "";
-        const allowed = new Set(["voice", "memory", "employee_beta", "app_control"]);
+        const allowed = new Set(["voice", "memory", "employee_beta", "app_control", "vision"]);
         if (!allowed.has(key) || typeof body?.enabled !== "boolean") return json({ ok: false, error: "Unsupported feature or invalid enabled value." }, 400, headers);
         await env.DB.prepare("INSERT INTO arohi_feature_flags (feature_key, enabled, updated_by) VALUES (?, ?, ?) ON CONFLICT(feature_key) DO UPDATE SET enabled = excluded.enabled, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), updated_by = excluded.updated_by").bind(key, body.enabled ? 1 : 0, admin.owner_id).run();
         return json({ ok: true, key, enabled: body.enabled }, 200, headers);
@@ -819,6 +819,89 @@ export default {
 
     if (url.pathname === "/api/pair" || url.pathname === "/api/memory") {
       return json({ ok: false, error: "Method not allowed" }, 405, headers);
+    }
+
+
+    // Vision accepts one explicitly consented image from an authenticated, paired device.
+    // Images are sent directly to Gemini and are never written to D1 or application logs.
+    if (url.pathname === "/api/vision") {
+      if (request.method !== "POST") {
+        return json({ ok: false, error: "Method not allowed" }, 405, { ...headers, Allow: "POST, OPTIONS" });
+      }
+      const contentType = request.headers.get("Content-Type") || "";
+      if (!contentType.toLowerCase().startsWith("application/json")) {
+        return json({ ok: false, error: "Content-Type must be application/json" }, 415, headers);
+      }
+      let body;
+      try { body = await readJson(request, 5_500_000); }
+      catch (error) {
+        return json({ ok: false, error: error?.message === "Request too large" ? "Image request is too large." : "Invalid request body." }, error?.message === "Request too large" ? 413 : 400, headers);
+      }
+      if (!body) return json({ ok: false, error: "Invalid JSON request." }, 400, headers);
+      if (body.consent !== true) return json({ ok: false, error: "Fresh user consent is required for every image." }, 400, headers);
+      const mimeType = typeof body.mimeType === "string" ? body.mimeType.toLowerCase() : "";
+      if (!["image/jpeg", "image/png", "image/webp"].includes(mimeType)) {
+        return json({ ok: false, error: "Only JPEG, PNG, and WebP images are supported." }, 415, headers);
+      }
+      const imageBase64 = typeof body.imageBase64 === "string" ? body.imageBase64 : "";
+      if (!imageBase64 || imageBase64.length > 5_300_000 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(imageBase64)) {
+        return json({ ok: false, error: "Image data is missing, malformed, or too large." }, 400, headers);
+      }
+      const imageBytes = Math.floor(imageBase64.length * 3 / 4) - (imageBase64.endsWith("==") ? 2 : imageBase64.endsWith("=") ? 1 : 0);
+      if (imageBytes < 1 || imageBytes > 4_000_000) {
+        return json({ ok: false, error: "Image must be between 1 byte and 4 MB." }, 413, headers);
+      }
+      const prompt = typeof body.prompt === "string" ? body.prompt.trim().slice(0, 1000) : "";
+      const device = await authenticateDevice(request, env);
+      if (!device) return json({ ok: false, error: "A paired, active device is required for Vision." }, 401, headers);
+      if (!env.DB) return json({ ok: false, error: "Vision policy database is unavailable." }, 503, headers);
+      const stop = await env.DB.prepare("SELECT enabled FROM arohi_feature_flags WHERE feature_key = 'emergency_stop' LIMIT 1").first();
+      if (stop?.enabled) return json({ ok: false, error: "CEO Emergency Stop is active. Vision is paused." }, 423, headers);
+      const visionPolicy = await env.DB.prepare("SELECT enabled FROM arohi_feature_flags WHERE feature_key = 'vision' LIMIT 1").first();
+      if (!visionPolicy?.enabled) return json({ ok: false, error: "Vision is disabled by the Owner. Enable it in Owner controls first." }, 403, headers);
+      const geminiKey = env.GEMINI_API_KEY || env.GEMINI_KEY;
+      if (!geminiKey) return json({ ok: false, error: "AI service is not configured." }, 503, headers);
+      const model = typeof env.GEMINI_VISION_MODEL === "string" && env.GEMINI_VISION_MODEL.trim()
+        ? env.GEMINI_VISION_MODEL.trim()
+        : "gemini-2.5-flash";
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 40000);
+      try {
+        const upstream = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-goog-api-key": geminiKey },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: "You are Arohi AI. Describe only what is reasonably visible in the user-provided image. State uncertainty; do not infer a person's identity or sensitive traits. Reply in Hindi by default. Do not claim to control the camera or device." }] },
+              contents: [{ role: "user", parts: [
+                { text: prompt || "इस तस्वीर में क्या दिखाई दे रहा है? हिंदी में समझाइए।" },
+                { inlineData: { mimeType, data: imageBase64 } }
+              ] }],
+              generationConfig: { temperature: 0.4, maxOutputTokens: 700 }
+            }),
+            signal: controller.signal
+          }
+        );
+        const result = await upstream.json().catch(() => ({}));
+        if (!upstream.ok) {
+          console.error("Gemini Vision upstream error", { httpStatus: upstream.status, model });
+          const status = upstream.status === 429 ? 429 : 502;
+          return json({ ok: false, error: upstream.status === 429
+            ? "AI Vision की request सीमा पूरी हुई है। थोड़ी देर बाद कोशिश करें।"
+            : upstream.status === 404
+              ? "चुना गया Vision model उपलब्ध नहीं है। Worker का GEMINI_VISION_MODEL सेटिंग जाँचें।"
+              : "AI Vision अभी जवाब नहीं दे पाया। Worker logs में केवल status जाँचें।" }, status, headers);
+        }
+        const reply = extractReply(result);
+        if (!reply) return json({ ok: false, error: "AI Vision ने खाली जवाब दिया।" }, 502, headers);
+        return json({ ok: true, reply, model }, 200, headers);
+      } catch (error) {
+        const timedOut = error?.name === "AbortError";
+        return json({ ok: false, error: timedOut ? "AI Vision ने 40 सेकंड में जवाब नहीं दिया।" : "AI Vision सेवा अस्थायी रूप से उपलब्ध नहीं है।" }, 504, headers);
+      } finally {
+        clearTimeout(timeout);
+      }
     }
 
     if (url.pathname !== "/api/chat") {
