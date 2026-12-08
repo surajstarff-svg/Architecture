@@ -67,6 +67,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private static final int REQ_VISION_SCREEN = 74;
     private BroadcastReceiver screenVisionReceiver;
     private boolean visionAwaitingConsent = false;
+    private boolean visionScreenAwaitingConsent = false;
     private String visionPrompt = "इस तस्वीर में क्या दिखाई दे रहा है?";
     private TextView chat;
     private EditText input;
@@ -1111,12 +1112,18 @@ private Runnable timerRunnable;
         if (visionAwaitingConsent) {
             if (q.matches(".*(हाँ|हां|जी हाँ|जी हां|yes|अनुमति देता हूँ|अनुमति है).*")) {
                 visionAwaitingConsent = false;
-                launchVisionCamera();
+                if (visionScreenAwaitingConsent) {
+                    visionScreenAwaitingConsent = false;
+                    launchScreenCapturePermission();
+                } else {
+                    launchVisionCamera();
+                }
                 return;
             }
             if (q.matches(".*(नहीं|ना|no|रद्द|मत करो).*")) {
                 visionAwaitingConsent = false;
-                reply("ठीक है सर, कैमरा अनुरोध रद्द कर दिया है।");
+                visionScreenAwaitingConsent = false;
+                reply("ठीक है सर, अनुरोध रद्द कर दिया है। कोई तस्वीर नहीं ली गई।");
                 return;
             }
             reply("कृपया साफ बताइए—हाँ, अनुमति है या नहीं, अनुमति नहीं है।");
@@ -1129,7 +1136,10 @@ private Runnable timerRunnable;
             return;
         }
         if (q.contains("स्क्रीन") && (q.contains("देख") || q.contains("शेयर") || q.contains("पढ़"))) {
-            reply("स्क्रीन देखने की सुविधा Android की अलग सुरक्षित Screen Capture अनुमति और MediaProjection प्रक्रिया से जोड़ी जानी बाकी है। अभी मैं स्क्रीन कैप्चर नहीं करूँगी।");
+            visionPrompt = raw;
+            visionScreenAwaitingConsent = true;
+            visionAwaitingConsent = true;
+            reply("जी सर। क्या आप इस स्क्रीन की एक तस्वीर लेने और AI से विश्लेषित कराने की अनुमति देते हैं? आपकी हाँ के बाद Android की अपनी स्क्रीन-शेयर अनुमति भी माँगी जाएगी। कृपया हाँ या नहीं कहें।");
             return;
         }
 
