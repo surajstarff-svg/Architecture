@@ -45,6 +45,7 @@ public class ArohiVoiceService extends Service implements TextToSpeech.OnInitLis
     private boolean awaitingCommand = false;
     private boolean visionAwaitingConsent = false;
     private String visionPrompt = "इस तस्वीर में क्या दिखाई दे रहा है?";
+    private String visionKind = "camera";
     private JSONArray history = new JSONArray();
 
     @Override public void onCreate() {
@@ -150,7 +151,7 @@ public class ArohiVoiceService extends Service implements TextToSpeech.OnInitLis
             if (lower.matches(".*(हाँ|हां|जी हाँ|जी हां|yes|अनुमति देता हूँ|अनुमति है).*")) {
                 visionAwaitingConsent = false;
                 Intent vision = new Intent(this, MainActivity.class);
-                vision.setAction("com.suraj.solidai.ACTION_VISION_CAMERA");
+                vision.setAction("screen".equals(visionKind) ? "com.suraj.solidai.ACTION_VISION_SCREEN" : "com.suraj.solidai.ACTION_VISION_CAMERA");
                 vision.putExtra("vision_prompt", visionPrompt);
                 vision.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                 try {
@@ -172,6 +173,7 @@ public class ArohiVoiceService extends Service implements TextToSpeech.OnInitLis
         String wakeLower = wakeCommand.toLowerCase(Locale.ROOT);
         if (!wakeCommand.equals(text) && wakeLower.contains("कैमरा")
                 && (wakeLower.contains("देख") || wakeLower.contains("चालू") || wakeLower.contains("फोटो") || wakeLower.contains("तस्वीर"))) {
+            visionKind = "camera";
             visionPrompt = wakeCommand;
             visionAwaitingConsent = true;
             speak("जी सर। क्या आप कैमरा खोलकर एक तस्वीर लेने और उसे AI से विश्लेषित कराने की अनुमति देते हैं? कृपया हाँ या नहीं कहें।");
@@ -179,7 +181,10 @@ public class ArohiVoiceService extends Service implements TextToSpeech.OnInitLis
         }
         if (!wakeCommand.equals(text) && wakeLower.contains("स्क्रीन")
                 && (wakeLower.contains("देख") || wakeLower.contains("शेयर") || wakeLower.contains("पढ़"))) {
-            speak("स्क्रीन देखने की Android सुरक्षित अनुमति प्रक्रिया अभी पूरी नहीं हुई है। मैं स्क्रीन कैप्चर नहीं करूँगी।");
+            visionKind = "screen";
+            visionPrompt = wakeCommand;
+            visionAwaitingConsent = true;
+            speak("जी सर। क्या आप इस स्क्रीन की एक तस्वीर लेने और उसे AI से विश्लेषित कराने की अनुमति देते हैं? पहले आपकी हाँ, फिर Android की स्क्रीन शेयर अनुमति माँगी जाएगी। कृपया हाँ या नहीं कहें।");
             return;
         }
         if (awaitingCommand) {

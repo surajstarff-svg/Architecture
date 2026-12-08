@@ -8,6 +8,10 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Bitmap;
+import android.media.projection.MediaProjectionManager;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.IntentFilter;
 import android.util.Base64;
 import android.provider.MediaStore;
 import android.graphics.Typeface;
@@ -60,6 +64,8 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private static final int REQ_AUDIO = 41;
     private static final int REQ_NOTIFICATIONS = 42;
     private static final int REQ_VISION_CAMERA = 73;
+    private static final int REQ_VISION_SCREEN = 74;
+    private BroadcastReceiver screenVisionReceiver;
     private boolean visionAwaitingConsent = false;
     private String visionPrompt = "इस तस्वीर में क्या दिखाई दे रहा है?";
     private TextView chat;
@@ -92,6 +98,7 @@ private Runnable timerRunnable;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        registerScreenVisionReceiver();
         prefs = getSharedPreferences("solid_memory", MODE_PRIVATE);
         tts = new TextToSpeech(this, this);
         buildScreen();
@@ -105,6 +112,12 @@ private Runnable timerRunnable;
         } else {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO);
         }
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleVisionLaunchIntent(intent);
     }
 
     private void showPersonalSetup() {
@@ -1513,11 +1526,44 @@ private String sendToAI(String question) throws Exception {
 
 
     private void handleVisionLaunchIntent(Intent intent) {
-        if (intent == null || !"com.suraj.solidai.ACTION_VISION_CAMERA".equals(intent.getAction())) return;
+        if (intent == null) return;
+        String action = intent.getAction();
+        if (!"com.suraj.solidai.ACTION_VISION_CAMERA".equals(action)
+                && !"com.suraj.solidai.ACTION_VISION_SCREEN".equals(action)) return;
         String prompt = intent.getStringExtra("vision_prompt");
         if (prompt != null && !prompt.trim().isEmpty()) visionPrompt = prompt.trim();
         intent.setAction(null);
-        launchVisionCamera();
+        if ("com.suraj.solidai.ACTION_VISION_SCREEN".equals(action)) launchScreenCapturePermission();
+        else launchVisionCamera();
+    }
+
+    private void launchScreenCapturePermission() {
+        if (prefs.getString("device_token", "").isEmpty()) {
+            reply("पहले Owner Android Token से इस डिवाइस को जोड़ें।");
+            return;
+        }
+        MediaProjectionManager manager = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
+        if (manager == null) {
+            reply("इस Android में सुरक्षित Screen Capture सेवा उपलब्ध नहीं है।");
+            return;
+        }
+        try {
+            startActivityForResult(manager.createScreenCaptureIntent(), REQ_VISION_SCREEN);
+        } catch (Exception error) {
+            reply("Android स्क्रीन अनुमति विंडो नहीं खुल सकी।");
+        }
+    }
+
+    private void registerScreenVisionReceiver() {
+        screenVisionReceiver = new BroadcastReceiver() {
+            @Override public void onReceive(Context context, Intent intent) {
+                String answer = intent == null ? "" : intent.getStringExtra("reply");
+                if (answer != null && !answer.isEmpty() && !isFinishing()) reply(answer);
+            }
+        };
+        IntentFilter filter = new IntentFilter("com.suraj.solidai.SCREEN_VISION_RESULT");
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenVisionReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(screenVisionReceiver, filter);
     }
 
     private void launchVisionCamera() {
@@ -1535,6 +1581,31 @@ private String sendToAI(String question) throws Exception {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_VISION_SCREEN) {
+            if (resultCode != RESULT_OK || data == null) {
+                reply("ठीक है सर, Android स्क्रीन अनुमति रद्द कर दी गई। कोई स्क्रीन तस्वीर नहीं ली गई।");
+                return;
+            }
+            String token = prefs.getString("device_token", "");
+            if (token.isEmpty()) {
+                reply("Owner Android Token उपलब्ध नहीं है; स्क्रीन कैप्चर रद्द है।");
+                return;
+            }
+            Intent capture = new Intent(this, ArohiScreenCaptureService.class);
+            capture.setAction(ArohiScreenCaptureService.ACTION_START);
+            capture.putExtra(ArohiScreenCaptureService.EXTRA_RESULT_CODE, resultCode);
+            capture.putExtra(ArohiScreenCaptureService.EXTRA_RESULT_DATA, data);
+            capture.putExtra(ArohiScreenCaptureService.EXTRA_PROMPT, visionPrompt);
+            capture.putExtra(ArohiScreenCaptureService.EXTRA_TOKEN, token);
+            try {
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(capture);
+                else startService(capture);
+                addLine("Arohi AI", "आपकी अनुमति से एक स्क्रीन तस्वीर का विश्लेषण शुरू हुआ है…");
+            } catch (Exception error) {
+                reply("Screen Capture सेवा शुरू नहीं हो सकी।");
+            }
+            return;
+        }
         if (requestCode != REQ_VISION_CAMERA) return;
         if (resultCode != RESULT_OK || data == null || data.getExtras() == null) {
             reply("तस्वीर नहीं ली गई। कोई फोटो अपलोड नहीं की गई।");
@@ -1625,6 +1696,10 @@ private String sendToAI(String question) throws Exception {
     }
 
     @Override protected void onDestroy() {
+        if (screenVisionReceiver != null) {
+            try { unregisterReceiver(screenVisionReceiver); } catch (Exception ignored) { }
+            screenVisionReceiver = null;
+        }
         if (timerRunnable != null) mainHandler.removeCallbacks(timerRunnable);
         if (recognizer != null) recognizer.destroy();
         if (tts != null) tts.shutdown();

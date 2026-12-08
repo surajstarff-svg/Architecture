@@ -45,3 +45,5 @@ jobs:
           done
       - name: Run Worker unit tests
         run: npm test
+      - name: Test Android screen Vision consent and capture contract
+        run: python scripts/test_android_screen_vision.py
