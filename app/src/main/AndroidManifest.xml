@@ -15,7 +15,7 @@
         <package android:name="com.whatsapp" />
     </queries>
     <application
-        android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"
+        android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
         android:label="Arohi AI"
