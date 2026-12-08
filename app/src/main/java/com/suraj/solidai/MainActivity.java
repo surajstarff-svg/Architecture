@@ -96,6 +96,7 @@ private Runnable timerRunnable;
         tts = new TextToSpeech(this, this);
         buildScreen();
         restoreChatState();
+        handleVisionLaunchIntent(getIntent());
         if (chat.length() == 0) {
             addLine("Arohi AI", "नमस्ते सर! मैं आपकी AI मैनेजर हूँ। मुझे बुलाने के लिए ‘आरोही’ कहें।");
         }
@@ -1510,6 +1511,14 @@ private String sendToAI(String question) throws Exception {
         else startService(service);
     }
 
+
+    private void handleVisionLaunchIntent(Intent intent) {
+        if (intent == null || !"com.suraj.solidai.ACTION_VISION_CAMERA".equals(intent.getAction())) return;
+        String prompt = intent.getStringExtra("vision_prompt");
+        if (prompt != null && !prompt.trim().isEmpty()) visionPrompt = prompt.trim();
+        intent.setAction(null);
+        launchVisionCamera();
+    }
 
     private void launchVisionCamera() {
         Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
