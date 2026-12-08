@@ -33,7 +33,7 @@ class AndroidScreenVisionContract(unittest.TestCase):
     def test_capture_is_one_shot_and_stops(self):
         self.assertIn("imageHandled", SERVICE)
         self.assertIn("stopCapture()", SERVICE)
-        self.assertIn("projection.stop()", SERVICE)
+        self.assertIn("activeProjection.stop()", SERVICE)
         self.assertIn("onDestroy()", SERVICE)
 
     def test_upload_requires_paired_device_and_fresh_consent(self):
