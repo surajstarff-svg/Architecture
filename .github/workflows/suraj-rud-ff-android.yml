@@ -4,7 +4,10 @@ on:
   push:
     branches: [ main, master ]
     paths:
-      - 'SURAJ_RUD_FF/**'
+      - 'app/**'
+      - 'server/**'
+      - '*.gradle.kts'
+      - 'gradle.properties'
       - '.github/workflows/suraj-rud-ff-android.yml'
 permissions:
   contents: read
@@ -18,7 +21,7 @@ jobs:
         with:
           node-version: '22'
       - name: Run API smoke tests
-        working-directory: SURAJ_RUD_FF/server
+        working-directory: server
         run: node --test test.mjs
   android-apk:
     runs-on: ubuntu-latest
@@ -32,12 +35,11 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Build debug APK
-        working-directory: SURAJ_RUD_FF
         run: gradle --no-daemon :app:assembleDebug
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: SURAJ-RUD-FF-debug-apk
-          path: SURAJ_RUD_FF/app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
