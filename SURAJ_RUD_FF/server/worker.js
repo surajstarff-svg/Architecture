@@ -98,6 +98,18 @@ export default {
       return response(request, { ok: true, joined: true });
     }
 
+    const roomInfo = url.pathname.match(/^\\/api\\/matches\\/([A-Za-z0-9_-]{1,100})\\/room$/);
+    if (roomInfo && request.method === "GET") {
+      const p = await player(request, env);
+      if (!p) return response(request, { ok: false, error: "Sign-in required." }, 401);
+      const joined = await env.DB.prepare("SELECT 1 AS yes FROM match_entries WHERE match_id=? AND player_id=?").bind(roomInfo[1], p.id).first();
+      if (!joined) return response(request, { ok: false, error: "Join this match first." }, 403);
+      const room = await env.DB.prepare("SELECT room_id AS roomId,room_password AS roomPassword,status FROM matches WHERE id=?").bind(roomInfo[1]).first();
+      if (!room) return response(request, { ok: false, error: "Match not found." }, 404);
+      if (!room.roomId || !room.roomPassword) return response(request, { ok: false, error: "Room details are not published yet." }, 404);
+      return response(request, { ok: true, room });
+    }
+
     if (url.pathname === "/api/leaderboard" && request.method === "GET") {
       const rows = await env.DB.prepare("SELECT nickname,points FROM players WHERE disabled=0 ORDER BY points DESC, nickname ASC LIMIT 50").all();
       return response(request, { ok: true, leaderboard: rows.results || [] });
@@ -153,6 +165,16 @@ export default {
           env.DB.prepare("UPDATE players SET points=points+? WHERE id=?").bind(delta,p.id)
         ]);
         return response(request, { ok: true, awarded: delta });
+      }
+
+      const matchState = url.pathname.match(/^\\/api\\/admin\\/matches\\/([A-Za-z0-9_-]{1,100})\\/status$/);
+      if (matchState && request.method === "POST") {
+        const data = await body(request);
+        const status = text(data?.status, 20);
+        if (!["open","live","completed","cancelled"].includes(status)) return response(request, { ok: false, error: "Invalid match status." }, 400);
+        const result = await env.DB.prepare("UPDATE matches SET status=? WHERE id=? RETURNING id").bind(status,matchState[1]).first();
+        if (!result) return response(request, { ok: false, error: "Match not found." }, 404);
+        return response(request, { ok: true, status });
       }
 
       if (url.pathname === "/api/admin/claims" && request.method === "GET") {
