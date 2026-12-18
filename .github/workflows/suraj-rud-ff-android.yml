@@ -1,4 +1,4 @@
-name: SURAJ RUD FF Android APK
+name: SURAJ RUD FF Build and Server Tests
 on:
   workflow_dispatch:
   push:
@@ -10,18 +10,25 @@ permissions:
   contents: read
   actions: read
 jobs:
-  build:
+  server-tests:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run API smoke tests
+        working-directory: SURAJ_RUD_FF/server
+        run: node --test test.mjs
+  android-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
       - name: Build debug APK
