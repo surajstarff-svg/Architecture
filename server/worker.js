@@ -99,7 +99,7 @@ export default {
       return response(request, { ok: true, joined: true });
     }
 
-    const roomInfo = url.pathname.match(/^\\/api\\/matches\\/([A-Za-z0-9_-]{1,100})\\/room$/);
+    const roomInfo = url.pathname.match(/^\/api\/matches\/([A-Za-z0-9_-]{1,100})\/room$/);
     if (roomInfo && request.method === "GET") {
       const p = await player(request, env);
       if (!p) return response(request, { ok: false, error: "Sign-in required." }, 401);
@@ -168,7 +168,7 @@ export default {
         return response(request, { ok: true, awarded: delta });
       }
 
-      const matchState = url.pathname.match(/^\\/api\\/admin\\/matches\\/([A-Za-z0-9_-]{1,100})\\/status$/);
+      const matchState = url.pathname.match(/^\/api\/admin\/matches\/([A-Za-z0-9_-]{1,100})\/status$/);
       if (matchState && request.method === "POST") {
         const data = await body(request);
         const status = text(data?.status, 20);
