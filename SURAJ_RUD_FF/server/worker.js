@@ -16,7 +16,8 @@ const cors = (request) => {
   };
   // Native Android clients do not depend on browser CORS. For browser tools,
   // permit only the configured origin; otherwise keep the API usable by app clients.
-  if (origin && (!globalThis.__APP_ORIGIN__ || origin === globalThis.__APP_ORIGIN__)) headers["Access-Control-Allow-Origin"] = origin;
+  const allowedOrigins = new Set(["https://surajstarff-svg.github.io", "http://localhost:8787", "http://127.0.0.1:8787"]);
+  if (origin && allowedOrigins.has(origin)) headers["Access-Control-Allow-Origin"] = origin;
   return headers;
 };
 const response = (request, data, status = 200) => {
@@ -88,13 +89,13 @@ export default {
       if (!p) return response(request, { ok: false, error: "Sign-in required." }, 401);
       const match = await env.DB.prepare("SELECT id,slots,status FROM matches WHERE id=?").bind(joinMatch[1]).first();
       if (!match || match.status !== "open") return response(request, { ok: false, error: "Match is not open." }, 409);
+      // Conditional INSERT keeps capacity enforcement inside one database statement.
+      const inserted = await env.DB.prepare(
+        "INSERT INTO match_entries (match_id,player_id) SELECT ?,? WHERE EXISTS (SELECT 1 FROM matches WHERE id=? AND status='open' AND (SELECT COUNT(*) FROM match_entries WHERE match_id=?) < slots)"
+      ).bind(match.id,p.id,match.id,match.id).run();
+      if (!inserted.meta || inserted.meta.changes !== 1) return response(request, { ok: false, error: "Match is full or no longer open." }, 409);
       const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM match_entries WHERE match_id=?").bind(match.id).first();
-      if ((count?.n || 0) >= match.slots) return response(request, { ok: false, error: "Match is full." }, 409);
-      try {
-        await env.DB.prepare("INSERT INTO match_entries (match_id,player_id) VALUES (?,?)").bind(match.id, p.id).run();
-      } catch (_) { return response(request, { ok: false, error: "Already joined or entry unavailable." }, 409); }
-      const nowCount = (count?.n || 0) + 1;
-      if (nowCount >= match.slots) await env.DB.prepare("UPDATE matches SET status='full' WHERE id=? AND status='open'").bind(match.id).run();
+      if ((count?.n || 0) >= match.slots) await env.DB.prepare("UPDATE matches SET status='full' WHERE id=? AND status='open'").bind(match.id).run();
       return response(request, { ok: true, joined: true });
     }
 
